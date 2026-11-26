@@ -28,6 +28,7 @@ import {
   Code2
 } from 'lucide-react'
 import { STAGES } from './data'
+import { apiUrl } from './api'
 
 const MAX_FILE_SIZE = 250 * 1024
 
@@ -229,7 +230,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
     setRunOutput(null)
     setActiveTab('output')
     try {
-      const res = await fetch('/api/compiler/run/', {
+      const res = await fetch(apiUrl('/api/compiler/run/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code, language: 'python', stdin: '' }),
@@ -256,7 +257,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
       const token = localStorage.getItem('cf_token')
       const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {}
 
-      const res = await fetch('/api/analyses/', {
+      const res = await fetch(apiUrl('/api/analyses/'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -287,7 +288,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
       try {
         const token = localStorage.getItem('cf_token')
         const headers = token ? { Authorization: `Bearer ${token}` } : {}
-        const d = await (await fetch(`/api/analyses/${analysisId}/`, { headers })).json()
+        const d = await (await fetch(apiUrl(`/api/analyses/${analysisId}/`), { headers })).json()
         setStage(d.stage)
         if (d.status === 'COMPLETED') {
           clearInterval(t)

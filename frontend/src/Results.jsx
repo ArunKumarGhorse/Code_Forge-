@@ -13,6 +13,7 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { ORDER, SEV } from './data'
+import { apiUrl } from './api'
 
 const MARK = { critical: 8, high: 8, medium: 4, low: 2 } // Monaco: 8 error, 4 warning, 2 info
 
@@ -88,7 +89,7 @@ export default function Results({ theme, analysisId }) {
   useEffect(() => {
     if (!analysisId) return
     setError('')
-    fetch(`/api/analyses/${analysisId}/issues/`, { headers: getAuthHeaders() })
+    fetch(apiUrl(`/api/analyses/${analysisId}/issues/`), { headers: getAuthHeaders() })
       .then(async r => {
         if (!r.ok) {
           const err = await r.json().catch(() => ({}))
@@ -111,7 +112,7 @@ export default function Results({ theme, analysisId }) {
   const mark = async v => {
     if (!sel) return
     try {
-      const res = await fetch(`/api/issues/${sel.id}/status/`, {
+      const res = await fetch(apiUrl(`/api/issues/${sel.id}/status/`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ status: v }),

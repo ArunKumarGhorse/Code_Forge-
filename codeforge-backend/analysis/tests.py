@@ -573,6 +573,38 @@ class CodeForgePipelineTests(TestCase):
         bob_records = self.client.get("/api/auth/records/", HTTP_AUTHORIZATION=f"Bearer {token_b}").json()
         self.assertTrue(all(r["identifier"] == "bob@example.com" for r in bob_records))
 
+    def test_production_cors_preflight_and_proxy_forwarded_ip(self):
+        """CORS preflight and multi-IP X-Forwarded-For headers work cleanly in production."""
+        from analysis.models import LoginRecord
+
+        preflight = self.client.options(
+            "/api/auth/login/",
+            HTTP_ORIGIN="https://codeforge.vercel.app",
+        )
+        self.assertEqual(preflight.status_code, 200)
+        self.assertEqual(preflight["Access-Control-Allow-Origin"], "https://codeforge.vercel.app")
+        self.assertIn("Authorization", preflight["Access-Control-Allow-Headers"])
+
+        reg = self.client.post(
+            "/api/auth/register/",
+            {
+                "email": "proxyuser@example.com",
+                "username": "proxyuser",
+                "name": "Proxy User",
+                "password": "ProxyStrong99!",
+            },
+            format="json",
+            HTTP_ORIGIN="https://codeforge.vercel.app",
+            HTTP_X_FORWARDED_FOR="203.0.113.42, 10.0.0.5",
+            REMOTE_ADDR="",
+        )
+        self.assertEqual(reg.status_code, 201)
+        self.assertEqual(reg["Access-Control-Allow-Origin"], "https://codeforge.vercel.app")
+        rec = LoginRecord.objects.filter(identifier="proxyuser@example.com").first()
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec.ip_address, "203.0.113.42")
+
+
 
 
 

@@ -19,6 +19,7 @@ import Dashboard from './Dashboard'
 import NewAnalysis from './NewAnalysis'
 import Results from './Results'
 import History from './History'
+import { apiUrl } from './api'
 
 // Nav items inside the workspace: Dashboard -> New Analysis -> History
 const NAV = [
@@ -65,7 +66,7 @@ export default function App() {
   useEffect(() => {
     const token = localStorage.getItem('cf_token')
     if (!token) return
-    fetch('/api/auth/me/', {
+    fetch(apiUrl('/api/auth/me/'), {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async res => {

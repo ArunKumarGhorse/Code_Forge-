@@ -21,6 +21,7 @@ import {
   ArrowRight
 } from 'lucide-react'
 import { SEV } from './data'
+import { apiUrl } from './api'
 
 const STATUS_MAP = {
   COMPLETED: { label: 'Completed', color: 'ok' },
@@ -51,7 +52,7 @@ export default function History({ onSelect, onNew }) {
     setLoading(true)
     setError('')
     try {
-      const res = await fetch('/api/analyses/', { headers: getAuthHeaders() })
+      const res = await fetch(apiUrl('/api/analyses/'), { headers: getAuthHeaders() })
       if (!res.ok) throw new Error('Failed to load analysis history.')
       const data = await res.json()
       setItems(data)
@@ -112,7 +113,7 @@ export default function History({ onSelect, onNew }) {
   const executeDeleteSingle = async item => {
     setDeleting(true)
     try {
-      const res = await fetch(`/api/analyses/${item.id}/`, { method: 'DELETE', headers: getAuthHeaders() })
+      const res = await fetch(apiUrl(`/api/analyses/${item.id}/`), { method: 'DELETE', headers: getAuthHeaders() })
       if (!res.ok) throw new Error('Failed to delete analysis.')
       setItems(prev => prev.filter(i => i.id !== item.id))
       setSelectedIds(prev => {
@@ -135,7 +136,7 @@ export default function History({ onSelect, onNew }) {
     setDeleting(true)
     try {
       const idsArray = Array.from(selectedIds)
-      const res = await fetch('/api/analyses/clear/', {
+      const res = await fetch(apiUrl('/api/analyses/clear/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ ids: idsArray })
@@ -156,7 +157,7 @@ export default function History({ onSelect, onNew }) {
   const executeClearAll = async () => {
     setDeleting(true)
     try {
-      const res = await fetch('/api/analyses/clear/', {
+      const res = await fetch(apiUrl('/api/analyses/clear/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({})

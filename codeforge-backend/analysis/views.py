@@ -25,6 +25,7 @@ from .compiler import (
     PROBLEM_PRESETS,
 )
 
+import ipaddress
 import json
 import os
 import re
@@ -86,6 +87,22 @@ def _has_auth_header(request) -> bool:
         or request.META.get("HTTP_AUTHORIZATION")
         or request.headers.get("X-Auth-Token")
     )
+
+
+def _get_client_ip(request) -> str:
+    """Safely extracts a valid client IP behind reverse proxies (Render, Vercel, Nginx)."""
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    candidates = [p.strip() for p in forwarded.split(",") if p.strip()] if forwarded else []
+    remote_addr = (request.META.get("REMOTE_ADDR") or "").strip()
+    if remote_addr:
+        candidates.append(remote_addr)
+    for cand in candidates:
+        try:
+            ipaddress.ip_address(cand)
+            return cand
+        except ValueError:
+            continue
+    return "127.0.0.1"
 
 
 def _validate_strict_password(password: str) -> str:
@@ -204,7 +221,7 @@ def analysis_issues(request, pk):
 def auth_login(request):
     identifier = (request.data.get("email") or request.data.get("username") or "").strip().lower()
     password = request.data.get("password", "")
-    ip = request.META.get("REMOTE_ADDR", "127.0.0.1")
+    ip = _get_client_ip(request)
 
     if not identifier:
         return Response({"error": "Please enter your email address."}, status=400)
@@ -270,7 +287,7 @@ def auth_register(request):
     username = request.data.get("username", "").strip().lower()
     password = request.data.get("password", "")
     name = request.data.get("name", "").strip()
-    ip = request.META.get("REMOTE_ADDR", "127.0.0.1")
+    ip = _get_client_ip(request)
 
     if not email:
         return Response({"error": "Email address is required."}, status=400)

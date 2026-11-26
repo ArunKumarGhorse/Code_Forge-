@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { apiUrl } from './api'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Lock,
@@ -155,7 +156,7 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
           }
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -163,7 +164,12 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.token || !data.user) {
-        throw new Error(data.error || 'Authentication failed. Please check your email and password.')
+        throw new Error(
+          data.error ||
+            (!res.ok
+              ? `Authentication failed (HTTP ${res.status}). Check API server configuration.`
+              : 'Authentication failed. Please check your email and password.')
+        )
       }
 
       localStorage.setItem('cf_token', data.token)

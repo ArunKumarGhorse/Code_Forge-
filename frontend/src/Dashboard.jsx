@@ -28,6 +28,7 @@ import {
   History as HistoryIcon
 } from 'lucide-react'
 import { ORDER, SEV } from './data'
+import { apiUrl } from './api'
 
 const ICON = { critical: Flame, high: ShieldAlert, medium: AlertTriangle, low: Info }
 const STATUS = { COMPLETED: 'ok', RUNNING: 'med', FAILED: 'crit', QUEUED: 'info' }
@@ -53,9 +54,9 @@ export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
     const headers = getAuthHeaders()
     try {
       const [dashRes, usersRes, recordsRes] = await Promise.all([
-        fetch('/api/dashboard/', { headers }),
-        fetch('/api/auth/users/', { headers }).catch(() => null),
-        fetch('/api/auth/records/', { headers }).catch(() => null),
+        fetch(apiUrl('/api/dashboard/'), { headers }),
+        fetch(apiUrl('/api/auth/users/'), { headers }).catch(() => null),
+        fetch(apiUrl('/api/auth/records/'), { headers }).catch(() => null),
       ])
 
       if (!dashRes.ok) throw new Error('Failed to load dashboard data.')
