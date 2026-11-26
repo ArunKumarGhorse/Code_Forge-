@@ -12,7 +12,6 @@ import {
   LogOut,
   User as UserIcon,
   Sparkles,
-  MessageSquare,
 } from 'lucide-react'
 import LandingPage from './LandingPage'
 import Auth from './Auth'
@@ -20,31 +19,36 @@ import Dashboard from './Dashboard'
 import NewAnalysis from './NewAnalysis'
 import Results from './Results'
 import History from './History'
-import Chatbot from './Chatbot'
-import ChatPage from './ChatPage'
 
-// Nav items inside the workspace: Dashboard -> New Analysis -> History -> AI Chatbot
+// Nav items inside the workspace: Dashboard -> New Analysis -> History
 const NAV = [
   ['dash', 'Dashboard', LayoutDashboard],
   ['new', 'New Analysis', FilePlus2],
   ['history', 'History', HistoryIcon],
-  ['chat', 'AI Chatbot', MessageSquare],
 ]
 
 export default function App() {
-  // Check if user is already authenticated
+  // Check if user has a valid stored token & user object
   const [user, setUser] = useState(() => {
     try {
+      const token = localStorage.getItem('cf_token')
       const stored = localStorage.getItem('cf_user')
-      return stored ? JSON.parse(stored) : null
+      if (!token || !stored || token === 'demo-token' || token.includes('cf-token-demo')) {
+        localStorage.removeItem('cf_token')
+        localStorage.removeItem('cf_user')
+        return null
+      }
+      return JSON.parse(stored)
     } catch {
       return null
     }
   })
 
-  // Start on landing page (or dashboard if already logged in)
+  // Start on landing page (or dashboard if already logged in with a token)
   const [page, setPage] = useState(() => {
-    return localStorage.getItem('cf_user') ? 'dash' : 'landing'
+    const token = localStorage.getItem('cf_token')
+    const stored = localStorage.getItem('cf_user')
+    return token && stored && !token.includes('demo') ? 'dash' : 'landing'
   })
   const [authMode, setAuthMode] = useState('login') // 'login' | 'signup'
 
@@ -52,17 +56,40 @@ export default function App() {
   const [theme, setTheme] = useState(() =>
     localStorage.getItem('cf-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
 
-  // Code context passed to chatbot from the editor page
-  const [editorCode, setEditorCode] = useState('')
-  // Analysis summary context for chatbot (populated when results load)
-  const [analysisContext, setAnalysisContext] = useState('')
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('cf-theme', theme)
   }, [theme])
 
+  // Strictly verify token against backend on startup / user change
+  useEffect(() => {
+    const token = localStorage.getItem('cf_token')
+    if (!token) return
+    fetch('/api/auth/me/', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async res => {
+        if (res.status === 401) {
+          localStorage.removeItem('cf_token')
+          localStorage.removeItem('cf_user')
+          setUser(null)
+          setAnalysisId(null)
+          setPage('auth')
+          return
+        }
+        if (res.ok) {
+          const data = await res.json()
+          if (data.authenticated && data.user) {
+            localStorage.setItem('cf_user', JSON.stringify(data.user))
+            setUser(data.user)
+          }
+        }
+      })
+      .catch(() => {})
+  }, [])
+
   const handleLoginSuccess = (userData) => {
+    setAnalysisId(null)
     setUser(userData)
     setPage('dash')
   }
@@ -70,60 +97,45 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('cf_token')
     localStorage.removeItem('cf_user')
+    setAnalysisId(null)
     setUser(null)
-    setPage('landing')
+    setPage('auth')
+    setAuthMode('login')
+  }
+
+  const openAnalysis = (id) => {
+    setAnalysisId(id)
+    setPage('res')
   }
 
   const handleAnalysisDone = (id) => {
-    setAnalysisId(id)
-    setPage('res')
-    // Fetch issue summary to give chatbot context
-    fetch(`/api/analyses/${id}/issues/`)
-      .then(r => r.json())
-      .then(data => {
-        const issues = Array.isArray(data) ? data : (data.issues || [])
-        if (issues.length > 0) {
-          const summary = issues.slice(0, 10).map(i =>
-            `[${i.severity?.toUpperCase() || 'INFO'}] Line ${i.line_start}: ${i.title} (${i.rule_id || ''})`
-          ).join('\n')
-          setAnalysisContext(`Analysis found ${issues.length} issue(s):\n${summary}`)
-        } else {
-          setAnalysisContext('Analysis completed with no issues found.')
-        }
-      })
-      .catch(() => {})
+    openAnalysis(id)
   }
 
   // ── 1. Full-screen Landing Page ──────────────────────────────────────────
   if (page === 'landing') {
     return (
-      <>
-        <LandingPage
-          theme={theme}
-          onToggleTheme={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
-          onLaunchApp={() => setPage(user ? 'dash' : 'auth')}
-          onOpenAuth={(mode) => {
-            setAuthMode(mode || 'login')
-            setPage('auth')
-          }}
-          user={user}
-        />
-        <Chatbot code={editorCode} analysisContext={analysisContext} />
-      </>
+      <LandingPage
+        theme={theme}
+        onToggleTheme={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
+        onLaunchApp={() => setPage(user ? 'dash' : 'auth')}
+        onOpenAuth={(mode) => {
+          setAuthMode(mode || 'login')
+          setPage('auth')
+        }}
+        user={user}
+      />
     )
   }
 
   // ── 2. Full-screen Auth (Login / Sign Up) Page ───────────────────────────
-  if (page === 'auth') {
+  if (page === 'auth' || !user) {
     return (
-      <>
-        <Auth
-          initialMode={authMode}
-          onSuccess={handleLoginSuccess}
-          onBackToLanding={() => setPage('landing')}
-        />
-        <Chatbot code={editorCode} analysisContext={analysisContext} />
-      </>
+      <Auth
+        initialMode={authMode}
+        onSuccess={handleLoginSuccess}
+        onBackToLanding={() => setPage('landing')}
+      />
     )
   }
 
@@ -131,27 +143,38 @@ export default function App() {
   const pages = {
     dash: (
       <Dashboard
-        key={user ? user.id : 'guest'}
+        key={user.id}
+        user={user}
         onNew={() => setPage('new')}
-        onSelect={id => { setAnalysisId(id); setPage('res') }}
+        onSelect={openAnalysis}
         onGoToHistory={() => setPage('history')}
       />
     ),
     new: (
       <NewAnalysis
-        key={user ? user.id : 'guest'}
+        key={user.id}
         theme={theme}
         onDone={handleAnalysisDone}
-        onCodeChange={setEditorCode}
       />
     ),
-    res: <Results theme={theme} analysisId={analysisId} />,
-    history: <History key={user ? user.id : 'guest'} onSelect={id => { setAnalysisId(id); setPage('res') }} />,
-    chat: <ChatPage code={editorCode} analysisContext={analysisContext} />,
+    res: (
+      <Results
+        key={`${user.id}-${analysisId || 'none'}`}
+        theme={theme}
+        analysisId={analysisId}
+      />
+    ),
+    history: (
+      <History
+        key={user.id}
+        onSelect={openAnalysis}
+        onNew={() => setPage('new')}
+      />
+    ),
   }
 
-  // Full-height zero-padding layout for editor and big-window chatbot
-  const isFullHeightPage = page === 'new' || page === 'chat'
+  // Full-height zero-padding layout for editor
+  const isFullHeightPage = page === 'new'
 
   return (
     <div className="app" style={isFullHeightPage ? { height: '100vh', overflow: 'hidden' } : {}}>
@@ -328,15 +351,6 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
       </main>
-
-      {/* Floating chatbot (hidden when already on full chat page) */}
-      {page !== 'chat' && (
-        <Chatbot
-          code={editorCode}
-          analysisContext={analysisContext}
-          onExpand={() => setPage('chat')}
-        />
-      )}
     </div>
   )
 }

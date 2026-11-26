@@ -103,7 +103,8 @@ def _run_static_tools(code: str) -> Counter:
             )
             ruff_data = json.loads(p_ruff.stdout or "[]")
             for r in ruff_data:
-                rules.append(r.get("code") or "SYNTAX")
+                code_id = r.get("code")
+                rules.append("SYNTAX" if code_id in (None, "invalid-syntax") else code_id)
         except Exception:
             pass
 
@@ -150,7 +151,7 @@ def validate(issue: Issue, new_code: str) -> str:
             old_counts[r] = max(old_counts[r], c)
     new_counts = _run_static_tools(new_code)
 
-    target_rule = issue.rule
+    target_rule = "SYNTAX" if issue.rule in (None, "", "invalid-syntax") else issue.rule
     old_target_count = old_counts.get(target_rule, 0)
     new_target_count = new_counts.get(target_rule, 0)
 

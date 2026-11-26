@@ -51,13 +51,29 @@ function Markdown({ text }) {
           )
         }
 
-        // Process inline: bold (**text**), inline code (`text`), bullet lines
+        // Process inline: headings, bold (**text**), inline code (`text`), bullet & numbered lines
         const lines = part.split('\n')
         return (
           <div key={i}>
             {lines.map((line, j) => {
-              const isBullet = /^[-•*]\s/.test(line.trim())
-              const content = line.replace(/^[-•*]\s/, '')
+              const trimmed = line.trim()
+              if (trimmed.startsWith('### ')) {
+                return <h4 key={j} style={{ fontSize: 13.5, fontWeight: 700, margin: '8px 0 4px' }}>{trimmed.slice(4)}</h4>
+              }
+              if (trimmed.startsWith('## ')) {
+                return <h3 key={j} style={{ fontSize: 14.5, fontWeight: 700, margin: '10px 0 5px' }}>{trimmed.slice(3)}</h3>
+              }
+              if (trimmed.startsWith('# ')) {
+                return <h2 key={j} style={{ fontSize: 15.5, fontWeight: 800, margin: '10px 0 6px' }}>{trimmed.slice(2)}</h2>
+              }
+
+              const isBullet = /^[-•*]\s/.test(trimmed)
+              const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/)
+              const content = isBullet
+                ? trimmed.replace(/^[-•*]\s/, '')
+                : numMatch
+                  ? numMatch[2]
+                  : line
 
               const inline = content.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).map((seg, k) => {
                 if (seg.startsWith('`') && seg.endsWith('`')) {
@@ -82,6 +98,14 @@ function Markdown({ text }) {
                   </div>
                 )
               }
+              if (numMatch) {
+                return (
+                  <div key={j} style={{ display: 'flex', gap: 6, marginBottom: 2 }}>
+                    <span style={{ color: 'var(--accent)', flexShrink: 0, fontWeight: 700 }}>{numMatch[1]}</span>
+                    <span>{inline}</span>
+                  </div>
+                )
+              }
               return line ? <p key={j} style={{ margin: '4px 0' }}>{inline}</p> : <br key={j} />
             })}
           </div>
@@ -91,37 +115,54 @@ function Markdown({ text }) {
   )
 }
 
-export default function Chatbot({ code = '', analysisContext = '', onExpand }) {
+export default function Chatbot({ code = '', analysisContext = '', sharedMessages, onSharedMessagesChange, onExpand }) {
   const [open, setOpen] = useState(false)
-  const [messages, setMessages] = useState([WELCOME])
+  const [localMessages, setLocalMessages] = useState([WELCOME])
+  const messages = sharedMessages ? [WELCOME, ...sharedMessages] : localMessages
+  const updateMessages = (updater) => {
+    if (sharedMessages && onSharedMessagesChange) {
+      onSharedMessagesChange(prev => {
+        const currentFull = [WELCOME, ...prev]
+        const nextFull = typeof updater === 'function' ? updater(currentFull) : updater
+        return nextFull.filter(m => m.id !== 'welcome')
+      })
+    } else {
+      setLocalMessages(updater)
+    }
+  }
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [providerLabel, setProviderLabel] = useState('CodeForge AI Assistant')
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
   const [unread, setUnread] = useState(0)
+  const seenCountRef = useRef(messages.length)
 
   // Auto-scroll to bottom
   useEffect(() => {
     if (open) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
       setUnread(0)
+      seenCountRef.current = messages.length
     }
-  }, [messages, open])
+  }, [messages.length, open])
 
   // Count new assistant messages while closed
   useEffect(() => {
-    if (!open && messages.length > 1) {
-      const last = messages[messages.length - 1]
-      if (last.role === 'assistant' && last.id !== 'welcome') {
-        setUnread(u => u + 1)
+    if (!open && messages.length > seenCountRef.current) {
+      const added = messages.slice(seenCountRef.current)
+      const newAssistantCount = added.filter(m => m.role === 'assistant' && m.id !== 'welcome').length
+      if (newAssistantCount > 0) {
+        setUnread(u => u + newAssistantCount)
       }
+      seenCountRef.current = messages.length
     }
-  }, [messages])
+  }, [messages.length, open])
 
   const openChat = () => {
     setOpen(true)
     setUnread(0)
+    seenCountRef.current = messages.length
     setTimeout(() => inputRef.current?.focus(), 100)
   }
 
@@ -129,11 +170,10 @@ export default function Chatbot({ code = '', analysisContext = '', onExpand }) {
     const msg = (text || input).trim()
     if (!msg || loading) return
     setInput('')
-    setError('')
 
     const userMsg = { role: 'user', content: msg, id: Date.now() }
     const newMessages = [...messages, userMsg]
-    setMessages(newMessages)
+    updateMessages(newMessages)
     setLoading(true)
 
     // Build history excluding welcome and error messages
@@ -159,15 +199,19 @@ export default function Chatbot({ code = '', analysisContext = '', onExpand }) {
       if (!data.reply) {
         throw new Error('No reply received from AI.')
       }
-      setMessages(prev => [...prev, { role: 'assistant', content: data.reply, id: Date.now() + 1 }])
+      if (data.provider === 'local') {
+        setProviderLabel('Local Analyzer Mode')
+      } else if (data.provider === 'gemini') {
+        setProviderLabel('Powered by Gemini AI')
+      }
+      updateMessages(prev => [...prev, { role: 'assistant', content: data.reply, id: Date.now() + 1 }])
     } catch (err) {
       const errMsg = err.message || 'Could not reach AI. Check that the backend is running.'
-      setError(errMsg)
-      setMessages(prev => [
+      updateMessages(prev => [
         ...prev,
         {
           role: 'assistant',
-          content: `⚠️ **Error:** ${errMsg}\n\nPlease try again or verify your connection.`,
+          content: `⚠️ **Error:** ${errMsg}\n\nPlease try again or verify your backend connection.`,
           id: Date.now() + 1,
           isError: true,
         },
@@ -178,8 +222,7 @@ export default function Chatbot({ code = '', analysisContext = '', onExpand }) {
   }
 
   const clearChat = () => {
-    setMessages([WELCOME])
-    setError('')
+    updateMessages([WELCOME])
     setInput('')
   }
 
@@ -254,7 +297,7 @@ export default function Chatbot({ code = '', analysisContext = '', onExpand }) {
                 <div style={{ fontWeight: 700, fontSize: 14 }}>CodeForge Assistant</div>
                 <div style={{ fontSize: 11, opacity: 0.82, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#4ade80', display: 'inline-block' }} />
-                  Powered by Gemini AI
+                  {providerLabel}
                 </div>
               </div>
               <div style={{ flex: 1 }} />
@@ -368,22 +411,6 @@ export default function Chatbot({ code = '', analysisContext = '', onExpand }) {
                     ))}
                   </div>
                 </motion.div>
-              )}
-
-              {/* Error */}
-              {error && (
-                <div style={{
-                  padding: '8px 12px', borderRadius: 8,
-                  background: 'var(--crit-soft)', border: '1px solid var(--crit)',
-                  color: 'var(--crit)', fontSize: 12,
-                  display: 'flex', alignItems: 'center', gap: 8,
-                }}>
-                  <span style={{ flex: 1 }}>{error}</span>
-                  <button type="button" onClick={() => setError('')}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex' }}>
-                    <X size={13} />
-                  </button>
-                </div>
               )}
 
               <div ref={bottomRef} />

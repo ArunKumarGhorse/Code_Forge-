@@ -377,5 +377,203 @@ class CodeForgePipelineTests(TestCase):
         self.assertEqual(len(history_res.json()), 1)
         self.assertEqual(history_res.json()[0]["id"], analysis_id)
 
+    def test_generate_fix_fallback_sql_injection_and_secret(self):
+        """When GEMINI_API_KEY is missing/placeholder, local fixer generates validated fixes."""
+        sql_code = (
+            "import sqlite3\n\n"
+            "def find_user(username):\n"
+            "    conn = sqlite3.connect('app.db')\n"
+            "    query = \"SELECT id FROM users WHERE name = '\" + username + \"'\"\n"
+            "    cur = conn.cursor()\n"
+            "    cur.execute(query)\n"
+            "    return cur.fetchone()\n"
+        )
+        analysis = Analysis.objects.create(code=sql_code, filename="auth.py")
+        issue_sql = Issue.objects.create(
+            analysis=analysis,
+            title="Possible SQL injection vector through string-based query construction.",
+            severity="medium",
+            confidence=0.7,
+            line=5,
+            rule="B608",
+            source="Bandit",
+        )
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "your_gemini_api_key_here"}):
+            res = self.client.post(f"/api/issues/{issue_sql.id}/generate-fix/")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["validation"], "validated")
+        self.assertIn("?", data["fixed_code"])
+        self.assertIn("(username,)", data["fixed_code"])
+
+    def test_generate_fix_fallback_syntax_typo_and_ml(self):
+        """Local fixer handles syntax errors, F821 typos, and ML-VULN explanations cleanly."""
+        typo_code = "prin('hello')\n"
+        a_typo = Analysis.objects.create(code=typo_code, filename="typo.py")
+        i_typo = Issue.objects.create(
+            analysis=a_typo,
+            title="Undefined name `prin`",
+            severity="low",
+            confidence=0.99,
+            line=1,
+            rule="F821",
+            source="Ruff",
+        )
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
+            res_typo = self.client.post(f"/api/issues/{i_typo.id}/generate-fix/")
+        self.assertEqual(res_typo.status_code, 200)
+        self.assertEqual(res_typo.json()["validation"], "validated")
+        self.assertEqual(res_typo.json()["fixed_code"].strip(), "print('hello')")
+
+        syn_code = "def greet(name)\n    return f'hi {name}'\n"
+        a_syn = Analysis.objects.create(code=syn_code, filename="syn.py")
+        i_syn = Issue.objects.create(
+            analysis=a_syn,
+            title="Expected `:`, found newline",
+            severity="high",
+            confidence=0.99,
+            line=1,
+            rule="SYNTAX",
+            source="Ruff",
+        )
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "your_gemini_api_key_here"}):
+            res_syn = self.client.post(f"/api/issues/{i_syn.id}/generate-fix/")
+        self.assertEqual(res_syn.status_code, 200)
+        self.assertEqual(res_syn.json()["validation"], "validated")
+        self.assertIn("def greet(name):", res_syn.json()["fixed_code"])
+
+        ml_code = "def risky(cmd):\n    import os\n    return os.system(cmd)\n"
+        a_ml = Analysis.objects.create(code=ml_code, filename="ml.py")
+        i_ml = Issue.objects.create(
+            analysis=a_ml,
+            title="Function 'risky' looks risky (ML prediction)",
+            severity="medium",
+            confidence=0.81,
+            line=1,
+            rule="ML-VULN",
+            source="ML model (unverified)",
+        )
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
+            res_ml = self.client.post(f"/api/issues/{i_ml.id}/generate-fix/")
+        self.assertEqual(res_ml.status_code, 200)
+        self.assertEqual(res_ml.json()["validation"], "incomplete")
+        self.assertTrue(len(res_ml.json()["why"]) > 10)
+        self.assertTrue(len(res_ml.json()["how"]) > 10)
+
+    def test_chatbot_fallback_without_api_key(self):
+        """Chatbot falls back to local analyzer mode and reviews active code without 503 errors."""
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "your_gemini_api_key_here"}):
+            res_topic = self.client.post("/api/chatbot/", {
+                "messages": [{"role": "user", "content": "Explain SQL injection risks"}],
+            }, format="json")
+            self.assertEqual(res_topic.status_code, 200)
+            self.assertEqual(res_topic.json()["provider"], "local")
+            self.assertIn("B608", res_topic.json()["reply"])
+
+            res_review = self.client.post("/api/chatbot/", {
+                "messages": [{"role": "user", "content": "Please review my active code for errors"}],
+                "code": "import os\nprin('hello')\n",
+            }, format="json")
+            self.assertEqual(res_review.status_code, 200)
+            reply = res_review.json()["reply"]
+            self.assertIn("F821", reply)
+            self.assertIn("print('hello')", reply)
+
+    @patch("threading.Thread")
+    def test_strict_auth_and_individual_user_isolation(self, mock_thread):
+        """Strict email+password DB auth, signed tokens, and isolated per-user work."""
+        from django.contrib.auth.models import User
+        mock_thread.return_value.start.side_effect = lambda: None
+
+        # 1. Weak password rejected on registration
+        bad_reg = self.client.post("/api/auth/register/", {
+            "email": "weak@example.com",
+            "username": "weakuser",
+            "name": "Weak User",
+            "password": "password123",  # missing uppercase & special char
+        }, format="json")
+        self.assertEqual(bad_reg.status_code, 400)
+
+        # 2. Demo passwordless bypass must be rejected (strict DB auth)
+        demo_res = self.client.post("/api/auth/login/", {
+            "email": "demo@codeforge.ai",
+            "password": "AnyWrongPassword1!",
+        }, format="json")
+        self.assertEqual(demo_res.status_code, 401)
+
+        # 3. Register User A and User B with strict credentials
+        res_a = self.client.post("/api/auth/register/", {
+            "email": "alice@example.com",
+            "username": "alice",
+            "name": "Alice",
+            "password": "AliceStrong99!",
+        }, format="json")
+        self.assertEqual(res_a.status_code, 201)
+        token_a = res_a.json()["token"]
+        self.assertTrue(token_a.startswith("cf-sig-"))
+
+        # Verify password is stored hashed in DB and validates
+        user_a = User.objects.get(email="alice@example.com")
+        self.assertNotEqual(user_a.password, "AliceStrong99!")
+        self.assertTrue(user_a.check_password("AliceStrong99!"))
+
+        # Wrong password login rejected
+        wrong_login = self.client.post("/api/auth/login/", {
+            "email": "alice@example.com",
+            "password": "WrongPassword99!",
+        }, format="json")
+        self.assertEqual(wrong_login.status_code, 401)
+
+        res_b = self.client.post("/api/auth/register/", {
+            "email": "bob@example.com",
+            "username": "bob",
+            "name": "Bob",
+            "password": "BobStrong99!",
+        }, format="json")
+        self.assertEqual(res_b.status_code, 201)
+        token_b = res_b.json()["token"]
+
+        # 4. Tampered token rejected with 401
+        bad_tok = self.client.get("/api/dashboard/", HTTP_AUTHORIZATION="Bearer cf-sig-tampered")
+        self.assertEqual(bad_tok.status_code, 401)
+
+        # 5. Alice creates an analysis; Bob cannot view or delete Alice's work
+        a_create = self.client.post(
+            "/api/analyses/",
+            {"filename": "alice_secret.py", "code": "x = 1\n"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {token_a}",
+        )
+        self.assertEqual(a_create.status_code, 201)
+        alice_analysis_id = a_create.json()["id"]
+
+        # Bob blocked from Alice's analysis & issues
+        self.assertEqual(
+            self.client.get(f"/api/analyses/{alice_analysis_id}/", HTTP_AUTHORIZATION=f"Bearer {token_b}").status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(f"/api/analyses/{alice_analysis_id}/issues/", HTTP_AUTHORIZATION=f"Bearer {token_b}").status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/analyses/{alice_analysis_id}/", HTTP_AUTHORIZATION=f"Bearer {token_b}").status_code,
+            403,
+        )
+        # Unauthenticated caller also blocked
+        self.assertEqual(self.client.get(f"/api/analyses/{alice_analysis_id}/issues/").status_code, 403)
+
+        # Bob's dashboard, history, profile & login records are strictly isolated
+        bob_dash = self.client.get("/api/dashboard/", HTTP_AUTHORIZATION=f"Bearer {token_b}").json()
+        self.assertEqual(bob_dash["total_scans"], 0)
+        bob_hist = self.client.get("/api/analyses/", HTTP_AUTHORIZATION=f"Bearer {token_b}").json()
+        self.assertEqual(len(bob_hist), 0)
+        bob_users = self.client.get("/api/auth/users/", HTTP_AUTHORIZATION=f"Bearer {token_b}").json()
+        self.assertEqual([u["email"] for u in bob_users], ["bob@example.com"])
+        bob_records = self.client.get("/api/auth/records/", HTTP_AUTHORIZATION=f"Bearer {token_b}").json()
+        self.assertTrue(all(r["identifier"] == "bob@example.com" for r in bob_records))
+
+
+
 
 

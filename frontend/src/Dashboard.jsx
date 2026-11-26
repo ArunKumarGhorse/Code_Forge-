@@ -32,7 +32,7 @@ import { ORDER, SEV } from './data'
 const ICON = { critical: Flame, high: ShieldAlert, medium: AlertTriangle, low: Info }
 const STATUS = { COMPLETED: 'ok', RUNNING: 'med', FAILED: 'crit', QUEUED: 'info' }
 
-export default function Dashboard({ onNew, onSelect, onGoToHistory }) {
+export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -153,7 +153,9 @@ export default function Dashboard({ onNew, onSelect, onGoToHistory }) {
             </span>
           </div>
           <p className="sub">
-            Continuous AST scanning, SAST heuristics, and verified automated AI remediation metrics
+            {user?.email
+              ? `Private workspace for ${user.name || user.username} (${user.email}) — isolated scans, findings & audit metrics`
+              : 'Continuous AST scanning, SAST heuristics, and static security metrics'}
           </p>
         </div>
 
@@ -445,10 +447,7 @@ export default function Dashboard({ onNew, onSelect, onGoToHistory }) {
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <Users size={14} />
-              <span>Registered Users Table</span>
-              <span className="badge" style={{ '--c': bottomTab === 'users' ? 'rgba(255,255,255,0.25)' : 'var(--cyan)', fontSize: 10, padding: '1px 6px' }}>
-                {usersList.length}
-              </span>
+              <span>My Account Profile</span>
             </button>
 
             <button
@@ -458,7 +457,7 @@ export default function Dashboard({ onNew, onSelect, onGoToHistory }) {
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <Key size={14} />
-              <span>Login & Registration Log</span>
+              <span>My Login Activity</span>
               <span className="badge" style={{ '--c': bottomTab === 'logins' ? 'rgba(255,255,255,0.25)' : 'var(--ok)', fontSize: 10, padding: '1px 6px' }}>
                 {loginRecords.length}
               </span>
