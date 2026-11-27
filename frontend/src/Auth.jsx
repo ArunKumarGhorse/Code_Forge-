@@ -215,10 +215,6 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
 
   return (
     <div className="auth-container">
-      {/* Background glow effects */}
-      <div className="glow-orb glow-orb-1" style={{ width: 400, height: 400, top: '-50px' }} />
-      <div className="glow-orb glow-orb-2" style={{ width: 350, height: 350, bottom: '-50px', left: '-50px' }} />
-
       <motion.div
         className="auth-card"
         initial={{ opacity: 0, y: 16 }}
