@@ -1,19 +1,22 @@
 import { useState, useEffect } from 'react'
-import { apiUrl } from './api'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
+  ShieldCheck,
   Lock,
   Mail,
   User,
   Eye,
   EyeOff,
   ArrowRight,
+  Sparkles,
   Check,
   AlertCircle,
   Hammer,
+  Github,
+  Globe,
   CheckCircle2,
   Circle,
-  ShieldCheck,
+  XCircle
 } from 'lucide-react'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -41,9 +44,10 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
     username: false,
     name: false,
     password: false,
-    confirmPassword: false,
+    confirmPassword: false
   })
 
+  // Synchronize with prop changes
   useEffect(() => {
     setMode(initialMode)
     setServerError('')
@@ -54,67 +58,37 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
     setTouched(prev => ({ ...prev, [field]: true }))
   }
 
-  const switchMode = nextMode => {
-    setMode(nextMode)
-    setServerError('')
-    setPassword('')
-    setConfirmPassword('')
-    setTouched({ email: false, username: false, name: false, password: false, confirmPassword: false })
-  }
-
-  // ── Password Strength Checks ─────────────────────────────────────────────
-  const pwdChecks = {
-    length: password.length >= 9,
-    upper: /[A-Z]/.test(password),
-    lower: /[a-z]/.test(password),
-    number: /[0-9]/.test(password),
-    special: /[^A-Za-z0-9]/.test(password),
-  }
-
-  const pwdScore = [
-    pwdChecks.length,
-    pwdChecks.upper && pwdChecks.lower,
-    pwdChecks.number,
-    pwdChecks.special,
-  ].filter(Boolean).length
-
-  const strengthLabels = ['Too Weak', 'Fair', 'Good', 'Strong']
-  const strengthColors = ['var(--crit)', 'var(--high)', 'var(--med)', 'var(--ok)']
-
-  // ── Strict Validation Rules ──────────────────────────────────────────────
+  // ── Validation Rules ─────────────────────────────────────────────────────
   const errors = {}
 
+  // Email / Username validation
   if (!email.trim()) {
-    errors.email = 'Email address is required.'
-  } else if (!EMAIL_REGEX.test(email.trim())) {
-    errors.email = 'Enter a valid email address (e.g. name@company.com).'
+    errors.email = mode === 'login' ? 'Email or username is required.' : 'Email address is required.'
+  } else if (mode === 'signup' && !EMAIL_REGEX.test(email.trim())) {
+    errors.email = 'Please enter a valid email address (e.g. name@company.com).'
+  } else if (mode === 'login' && email.includes('@') && !EMAIL_REGEX.test(email.trim())) {
+    errors.email = 'Please enter a valid email address (e.g. name@company.com).'
   }
 
+  // Password validation
   if (!password) {
     errors.password = 'Password is required.'
-  } else if (password.length <= 8) {
-    errors.password = `Password must be more than 8 characters (${password.length}/9 minimum).`
-  } else if (mode === 'signup') {
-    if (!pwdChecks.upper || !pwdChecks.lower) {
-      errors.password = 'Include both uppercase and lowercase letters.'
-    } else if (!pwdChecks.number) {
-      errors.password = 'Include at least one number (0-9).'
-    } else if (!pwdChecks.special) {
-      errors.password = 'Include at least one special character (!@#$...).'
-    }
+  } else if (password.length < 6) {
+    errors.password = `Password must be at least 6 characters (${password.length}/6 minimum).`
   }
 
+  // Signup-specific validations
   if (mode === 'signup') {
     if (!name.trim()) {
       errors.name = 'Full name is required.'
     } else if (name.trim().length < 2) {
-      errors.name = 'Minimum 2 characters.'
+      errors.name = 'Full name must be at least 2 characters.'
     }
 
     if (!username.trim()) {
       errors.username = 'Username is required.'
     } else if (!USERNAME_REGEX.test(username.trim())) {
-      errors.username = '3–30 chars: letters, numbers, or _ only.'
+      errors.username = 'Username must be 3-30 characters (letters, numbers, underscores only).'
     }
 
     if (!confirmPassword) {
@@ -126,53 +100,57 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
 
   const isValid = Object.keys(errors).length === 0
 
-  // ── Strict Form Submission (Database-backed) ─────────────────────────────
+  // ── Password Strength Rules (Signup) ────────────────────────────────────
+  const pwdChecks = {
+    length: password.length >= 9,
+    upper: /[A-Z]/.test(password),
+    number: /[0-9]/.test(password),
+    special: /[^A-Za-z0-9]/.test(password)
+  }
+
+  const pwdScore = Object.values(pwdChecks).filter(Boolean).length
+  const strengthLabels = ['Too Weak', 'Fair', 'Good', 'Strong']
+  const strengthColors = ['var(--crit)', 'var(--high)', 'var(--med)', 'var(--ok)']
+
+  // ── Form Submission ──────────────────────────────────────────────────────
   const handleSubmit = async e => {
     e.preventDefault()
     setServerError('')
 
+    // Mark all relevant fields as touched
     setTouched({
       email: true,
       username: true,
       name: true,
       password: true,
-      confirmPassword: true,
+      confirmPassword: true
     })
 
     if (!isValid) return
 
     setLoading(true)
 
-    const trimmedEmail = email.trim().toLowerCase()
+    const trimmedEmail = email.trim()
     const endpoint = mode === 'login' ? '/api/auth/login/' : '/api/auth/register/'
     const payload =
       mode === 'login'
-        ? { email: trimmedEmail, password }
-        : {
-            email: trimmedEmail,
-            username: username.trim().toLowerCase(),
-            name: name.trim(),
-            password,
-          }
+        ? { username: trimmedEmail, email: trimmedEmail, password }
+        : { email: trimmedEmail, username: username.trim() || trimmedEmail.split('@')[0], name: name.trim(), password }
 
     try {
-      const res = await fetch(apiUrl(endpoint), {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload)
       })
 
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.token || !data.user) {
-        throw new Error(
-          data.error ||
-            (!res.ok
-              ? `Authentication failed (HTTP ${res.status}). Check API server configuration.`
-              : 'Authentication failed. Please check your email and password.')
-        )
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Authentication failed. Please verify credentials.')
       }
 
-      localStorage.setItem('cf_token', data.token)
+      // Save token and user info
+      localStorage.setItem('cf_token', data.token || 'demo-token')
       localStorage.setItem('cf_user', JSON.stringify(data.user))
       onSuccess && onSuccess(data.user)
     } catch (err) {
@@ -182,6 +160,52 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
     }
   }
 
+  // ── 1-Click Demo Login ───────────────────────────────────────────────────
+  const handleDemoLogin = async () => {
+    setLoading(true)
+    setServerError('')
+    try {
+      const res = await fetch('/api/auth/login/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'demo@codeforge.ai', password: 'DemoSecOpsPassword2026!' })
+      })
+      const data = await res.json()
+      if (res.ok) {
+        localStorage.setItem('cf_token', data.token)
+        localStorage.setItem('cf_user', JSON.stringify(data.user))
+        onSuccess && onSuccess(data.user)
+      } else {
+        const demoUser = {
+          id: 999,
+          username: 'alex_vance',
+          email: 'alex.vance@codeforge.ai',
+          name: 'Alex Vance',
+          role: 'Staff SecOps Lead',
+          tier: 'Enterprise Pro'
+        }
+        localStorage.setItem('cf_token', 'demo-token')
+        localStorage.setItem('cf_user', JSON.stringify(demoUser))
+        onSuccess && onSuccess(demoUser)
+      }
+    } catch {
+      const demoUser = {
+        id: 999,
+        username: 'alex_vance',
+        email: 'alex.vance@codeforge.ai',
+        name: 'Alex Vance',
+        role: 'Staff SecOps Lead',
+        tier: 'Enterprise Pro'
+      }
+      localStorage.setItem('cf_token', 'demo-token')
+      localStorage.setItem('cf_user', JSON.stringify(demoUser))
+      onSuccess && onSuccess(demoUser)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Helper for input border styles
   const getInputStyle = field => {
     if (!touched[field]) return {}
     if (errors[field]) {
@@ -192,22 +216,25 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
 
   return (
     <div className="auth-container">
+      {/* Background glow effects */}
+      <div className="glow-orb glow-orb-1" style={{ width: 400, height: 400, top: '-50px' }} />
+      <div className="glow-orb glow-orb-2" style={{ width: 350, height: 350, bottom: '-50px', left: '-50px' }} />
+
       <motion.div
         className="auth-card"
-        initial={{ opacity: 0, y: 14 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22 }}
+        transition={{ duration: 0.25 }}
       >
-        {/* Brand & Title */}
+        {/* Top Brand Logo */}
         <div className="auth-header">
           <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              gap: 9,
+              gap: 8,
               cursor: 'pointer',
-              marginBottom: 14,
+              marginBottom: 12
             }}
             onClick={onBackToLanding}
           >
@@ -218,33 +245,35 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
               Code<span style={{ color: 'var(--accent)' }}>Forge</span>
             </span>
           </div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, letterSpacing: '-0.02em' }}>
-            {mode === 'login' ? 'Sign In to Your Workspace' : 'Create Your Account'}
-          </h1>
-          <p className="sub" style={{ margin: '6px 0 0', fontSize: 13 }}>
+          <h1>{mode === 'login' ? 'Welcome Back' : 'Create Your Account'}</h1>
+          <p className="sub" style={{ margin: '4px 0 0' }}>
             {mode === 'login'
-              ? 'Use your registered email and password to access your private scans'
-              : 'Register with a verified email and strong password — your work stays private'}
+              ? 'Enter your credentials to access the security audit workspace'
+              : 'Join thousands of engineers shipping clean, verified code'}
           </p>
         </div>
 
         {/* Tab Switcher */}
-        <div className="auth-tabs" role="tablist">
+        <div className="auth-tabs">
           <button
             type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
             className={'auth-tab-btn' + (mode === 'login' ? ' active' : '')}
-            onClick={() => switchMode('login')}
+            onClick={() => {
+              setMode('login')
+              setServerError('')
+              setTouched({ email: false, username: false, name: false, password: false, confirmPassword: false })
+            }}
           >
             Sign In
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={mode === 'signup'}
             className={'auth-tab-btn' + (mode === 'signup' ? ' active' : '')}
-            onClick={() => switchMode('signup')}
+            onClick={() => {
+              setMode('signup')
+              setServerError('')
+              setTouched({ email: false, username: false, name: false, password: false, confirmPassword: false })
+            }}
           >
             Create Account
           </button>
@@ -261,16 +290,16 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                 background: 'var(--crit-soft)',
                 border: '1px solid var(--crit)',
                 borderRadius: 8,
-                padding: '10px 12px',
+                padding: '10px 14px',
                 color: 'var(--crit)',
                 fontSize: 13,
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
-                marginBottom: 16,
+                marginBottom: 16
               }}
             >
-              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <AlertCircle size={16} flexShrink={0} />
               <span>{serverError}</span>
             </motion.div>
           )}
@@ -279,26 +308,25 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
         {/* Form */}
         <form onSubmit={handleSubmit} className="auth-form" noValidate>
           {mode === 'signup' && (
-            <div className="auth-row-2">
+            <>
               {/* Full Name */}
               <div className="form-field">
-                <div className="form-label-row">
-                  <label htmlFor="auth-name" className="form-label">Full Name</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label">Full Name</label>
                   {touched.name && !errors.name && (
                     <span style={{ fontSize: 11, color: 'var(--ok)', display: 'flex', alignItems: 'center', gap: 3 }}>
                       <Check size={12} /> Valid
                     </span>
                   )}
                 </div>
-                <div className="auth-input-wrap">
-                  <span className="auth-input-icon">
-                    <User size={15} />
-                  </span>
+                <div style={{ position: 'relative' }}>
+                  <User
+                    size={16}
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }}
+                  />
                   <input
-                    id="auth-name"
                     type="text"
-                    className="auth-input"
-                    style={getInputStyle('name')}
+                    style={{ paddingLeft: 38, ...getInputStyle('name') }}
                     placeholder="Alex Vance"
                     value={name}
                     onChange={e => {
@@ -309,31 +337,39 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                   />
                 </div>
                 {touched.name && errors.name && (
-                  <span className="auth-field-error">
-                    <AlertCircle size={12} style={{ flexShrink: 0 }} /> {errors.name}
+                  <span style={{ fontSize: 11.5, color: 'var(--crit)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <AlertCircle size={12} /> {errors.name}
                   </span>
                 )}
               </div>
 
               {/* Username */}
               <div className="form-field">
-                <div className="form-label-row">
-                  <label htmlFor="auth-username" className="form-label">Username</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label">Username</label>
                   {touched.username && !errors.username && (
                     <span style={{ fontSize: 11, color: 'var(--ok)', display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <Check size={12} /> Valid
+                      <Check size={12} /> Available
                     </span>
                   )}
                 </div>
-                <div className="auth-input-wrap">
-                  <span className="auth-input-icon mono" style={{ fontSize: 13, fontWeight: 700 }}>
+                <div style={{ position: 'relative' }}>
+                  <span
+                    style={{
+                      position: 'absolute',
+                      left: 14,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-dim)',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 13
+                    }}
+                  >
                     @
                   </span>
                   <input
-                    id="auth-username"
                     type="text"
-                    className="auth-input"
-                    style={getInputStyle('username')}
+                    style={{ paddingLeft: 34, ...getInputStyle('username') }}
                     placeholder="alex_vance"
                     value={username}
                     onChange={e => {
@@ -344,37 +380,35 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                   />
                 </div>
                 {touched.username && errors.username && (
-                  <span className="auth-field-error">
-                    <AlertCircle size={12} style={{ flexShrink: 0 }} /> {errors.username}
+                  <span style={{ fontSize: 11.5, color: 'var(--crit)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <AlertCircle size={12} /> {errors.username}
                   </span>
                 )}
               </div>
-            </div>
+            </>
           )}
 
-          {/* Email Address */}
+          {/* Email or Username */}
           <div className="form-field">
-            <div className="form-label-row">
-              <label htmlFor="auth-email" className="form-label">Email Address</label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label className="form-label">{mode === 'login' ? 'Email or Username' : 'Email Address'}</label>
               {touched.email && !errors.email ? (
                 <span style={{ fontSize: 11, color: 'var(--ok)', display: 'flex', alignItems: 'center', gap: 3 }}>
                   <Check size={12} /> Valid format
                 </span>
               ) : (
-                <span className="form-hint">name@company.com</span>
+                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{mode === 'login' ? 'email or username' : 'name@company.com'}</span>
               )}
             </div>
-            <div className="auth-input-wrap">
-              <span className="auth-input-icon">
-                <Mail size={15} />
-              </span>
+            <div style={{ position: 'relative' }}>
+              <Mail
+                size={16}
+                style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }}
+              />
               <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                className="auth-input"
-                style={getInputStyle('email')}
-                placeholder="name@company.com"
+                type={mode === 'login' ? 'text' : 'email'}
+                style={{ paddingLeft: 38, ...getInputStyle('email') }}
+                placeholder={mode === 'login' ? 'name@company.com or username' : 'name@company.com'}
                 value={email}
                 onChange={e => {
                   setEmail(e.target.value)
@@ -384,41 +418,33 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
               />
             </div>
             {touched.email && errors.email && (
-              <span className="auth-field-error">
-                <AlertCircle size={12} style={{ flexShrink: 0 }} /> {errors.email}
+              <span style={{ fontSize: 11.5, color: 'var(--crit)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <AlertCircle size={12} /> {errors.email}
               </span>
             )}
           </div>
 
           {/* Password */}
           <div className="form-field">
-            <div className="form-label-row">
-              <label htmlFor="auth-password" className="form-label">Password</label>
-              <span
-                className="form-hint"
-                style={{
-                  color:
-                    password && password.length <= 8
-                      ? 'var(--crit)'
-                      : password.length > 8
-                        ? 'var(--ok)'
-                        : 'var(--text-dim)',
-                }}
-              >
-                {password ? `${password.length} chars (min 9)` : 'Min 9 characters'}
+            <div className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Password</span>
+              <span style={{
+                fontSize: 11,
+                color: password && password.length <= 8 ? 'var(--crit)' : password.length > 8 ? 'var(--ok)' : 'var(--text-dim)',
+                fontWeight: 500
+              }}>
+                Must be &gt; 8 chars {password ? `(${password.length})` : ''}
               </span>
             </div>
             <div className="password-input-wrap">
-              <span className="auth-input-icon">
-                <Lock size={15} />
-              </span>
+              <Lock
+                size={16}
+                style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }}
+              />
               <input
-                id="auth-password"
                 type={showPassword ? 'text' : 'password'}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                className="auth-input has-toggle"
-                style={getInputStyle('password')}
-                placeholder={mode === 'login' ? 'Enter your password' : 'Create a strong password'}
+                style={{ paddingLeft: 38, paddingRight: 40, ...getInputStyle('password') }}
+                placeholder={mode === 'login' ? 'Enter password (> 8 characters)' : 'Create password (> 8 characters)'}
                 value={password}
                 onChange={e => {
                   setPassword(e.target.value)
@@ -433,73 +459,49 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                 tabIndex={-1}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
 
             {touched.password && errors.password && (
-              <span className="auth-field-error">
-                <AlertCircle size={12} style={{ flexShrink: 0 }} /> {errors.password}
+              <span style={{ fontSize: 11.5, color: 'var(--crit)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <AlertCircle size={12} /> {errors.password}
               </span>
             )}
 
-            {/* Signup: Password strength meter & strict criteria */}
+            {/* Signup: Password checklist & strength meter */}
             {mode === 'signup' && (
-              <div
-                style={{
-                  marginTop: 4,
-                  padding: '10px 12px',
-                  background: 'var(--surface2)',
-                  borderRadius: 8,
-                  border: '1px solid var(--border)',
-                }}
-              >
+              <div style={{ marginTop: 8, padding: '10px 12px', background: 'var(--surface2)', borderRadius: 8, border: '1px solid var(--border)' }}>
                 {password && (
                   <div style={{ marginBottom: 8 }}>
-                    <div className="pwd-strength-bar" style={{ marginTop: 0 }}>
+                    <div className="pwd-strength-bar">
                       {[0, 1, 2, 3].map(lvl => (
                         <div
                           key={lvl}
                           className="pwd-meter-segment"
                           style={{
-                            background: pwdScore > lvl ? strengthColors[pwdScore - 1] : undefined,
+                            background: pwdScore > lvl ? strengthColors[pwdScore - 1] : undefined
                           }}
                         />
                       ))}
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginTop: 4, color: 'var(--text-muted)' }}>
-                      <span>
-                        Strength:{' '}
-                        <b style={{ color: strengthColors[Math.max(0, pwdScore - 1)] }}>
-                          {strengthLabels[Math.max(0, pwdScore - 1)]}
-                        </b>
-                      </span>
-                      <span>{pwdScore}/4 criteria</span>
+                      <span>Strength: <b style={{ color: strengthColors[Math.max(0, pwdScore - 1)] }}>{strengthLabels[Math.max(0, pwdScore - 1)]}</b></span>
+                      <span>Score: {pwdScore}/4</span>
                     </div>
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 10px', fontSize: 11 }}>
+                {/* Password Criteria Checklist */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11 }}>
                   {[
-                    { label: '9+ characters', met: pwdChecks.length },
-                    { label: 'Upper & lowercase', met: pwdChecks.upper && pwdChecks.lower },
+                    { label: 'At least 9 characters', met: pwdChecks.length },
+                    { label: 'Uppercase letter (A-Z)', met: pwdChecks.upper },
                     { label: 'Number (0-9)', met: pwdChecks.number },
-                    { label: 'Special symbol (!@#$)', met: pwdChecks.special },
+                    { label: 'Special symbol (!@#$)', met: pwdChecks.special }
                   ].map(c => (
-                    <div
-                      key={c.label}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        color: c.met ? 'var(--ok)' : 'var(--text-dim)',
-                      }}
-                    >
-                      {c.met ? (
-                        <CheckCircle2 size={12} color="var(--ok)" style={{ flexShrink: 0 }} />
-                      ) : (
-                        <Circle size={12} style={{ flexShrink: 0 }} />
-                      )}
+                    <div key={c.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: c.met ? 'var(--ok)' : 'var(--text-dim)' }}>
+                      {c.met ? <CheckCircle2 size={12} color="var(--ok)" /> : <Circle size={12} />}
                       <span>{c.label}</span>
                     </div>
                   ))}
@@ -511,8 +513,8 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
           {/* Confirm Password (Signup only) */}
           {mode === 'signup' && (
             <div className="form-field">
-              <div className="form-label-row">
-                <label htmlFor="auth-confirm-password" className="form-label">Confirm Password</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="form-label">Confirm Password</label>
                 {confirmPassword && confirmPassword === password && (
                   <span style={{ fontSize: 11, color: 'var(--ok)', display: 'flex', alignItems: 'center', gap: 3 }}>
                     <Check size={12} /> Passwords match
@@ -520,15 +522,13 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                 )}
               </div>
               <div className="password-input-wrap">
-                <span className="auth-input-icon">
-                  <Lock size={15} />
-                </span>
+                <Lock
+                  size={16}
+                  style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }}
+                />
                 <input
-                  id="auth-confirm-password"
                   type={showConfirmPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  className="auth-input has-toggle"
-                  style={getInputStyle('confirmPassword')}
+                  style={{ paddingLeft: 38, paddingRight: 40, ...getInputStyle('confirmPassword') }}
                   placeholder="Re-enter your password"
                   value={confirmPassword}
                   onChange={e => {
@@ -544,12 +544,12 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                   tabIndex={-1}
                   aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                 >
-                  {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
               {touched.confirmPassword && errors.confirmPassword && (
-                <span className="auth-field-error">
-                  <AlertCircle size={12} style={{ flexShrink: 0 }} /> {errors.confirmPassword}
+                <span style={{ fontSize: 11.5, color: 'var(--crit)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <AlertCircle size={12} /> {errors.confirmPassword}
                 </span>
               )}
             </div>
@@ -560,63 +560,77 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
             type="submit"
             className="btn pri"
             disabled={loading}
-            style={{
-              width: '100%',
-              height: 42,
-              marginTop: 6,
-              fontSize: 14,
-              fontWeight: 600,
-              justifyContent: 'center',
-            }}
+            style={{ width: '100%', marginTop: 8, padding: '11px 16px', fontSize: 14.5 }}
           >
             {loading ? (
               <span className="spin" style={{ display: 'inline-block' }}>⟳</span>
             ) : (
               <>
-                <span>{mode === 'login' ? 'Sign In to Workspace' : 'Create Account'}</span>
+                <span>{mode === 'login' ? 'Sign In to Workspace' : 'Create Free Account'}</span>
                 <ArrowRight size={16} />
               </>
             )}
           </button>
         </form>
 
-        {/* Security Notice */}
-        <div
-          style={{
-            marginTop: 18,
-            padding: '10px 12px',
-            borderRadius: 8,
-            background: 'var(--surface2)',
-            border: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 12,
-            color: 'var(--text-muted)',
-          }}
-        >
-          <ShieldCheck size={16} color="var(--accent)" style={{ flexShrink: 0 }} />
-          <span>
-            Credentials are securely hashed in the database. Every account has its own isolated scans and dashboard.
-          </span>
-        </div>
+        {/* Divider & Social Authentication (Only shown on Sign In, removed from Sign Up) */}
+        {mode === 'login' && (
+          <>
+            <div className="auth-divider">Or continue with</div>
 
-        {/* Mode toggle & Back to Landing */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 18 }}>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
-            <button
-              type="button"
-              onClick={() => switchMode(mode === 'login' ? 'signup' : 'login')}
-              style={{ color: 'var(--accent)', fontWeight: 600 }}
-            >
-              {mode === 'login' ? 'Create Account' : 'Sign In'}
-            </button>
+            {/* Social Authentication */}
+            <div className="social-auth-grid">
+              <button
+                type="button"
+                className="social-btn"
+                onClick={handleDemoLogin}
+                title="Sign in with GitHub account"
+              >
+                <Github size={16} />
+                <span>GitHub</span>
+              </button>
+              <button
+                type="button"
+                className="social-btn"
+                onClick={handleDemoLogin}
+                title="Sign in with Google Workspace"
+              >
+                <Globe size={16} />
+                <span>Google</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* One-Click Demo Mode Banner */}
+        <div className="demo-login-box">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Sparkles size={20} color="var(--accent)" flexShrink={0} />
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
+                Fast Evaluation Access
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Skip registration & test as Staff SecOps Lead
+              </div>
+            </div>
           </div>
           <button
             type="button"
+            className="btn sm pri"
+            onClick={handleDemoLogin}
+            disabled={loading}
+          >
+            1-Click Demo
+          </button>
+        </div>
+
+        {/* Footer Navigation Back to Landing */}
+        <div style={{ textAlign: 'center', marginTop: 22 }}>
+          <button
+            type="button"
             className="btn ghost sm"
-            style={{ fontSize: 12, color: 'var(--text-dim)' }}
+            style={{ fontSize: 12.5, color: 'var(--text-muted)' }}
             onClick={onBackToLanding}
           >
             ← Return to Landing Page

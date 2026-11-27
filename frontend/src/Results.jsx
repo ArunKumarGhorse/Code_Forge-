@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
 import {
   Search,
+  Wand2,
+  Check,
+  X,
   EyeOff,
   Cpu,
   Wrench,
@@ -10,12 +13,22 @@ import {
   Gauge,
   ShieldAlert,
   AlertCircle,
+  HelpCircle,
   CheckCircle2,
+  Sparkles,
+  ArrowRight,
+  ExternalLink,
+  ChevronRight,
+  ShieldCheck
 } from 'lucide-react'
 import { ORDER, SEV } from './data'
-import { apiUrl } from './api'
 
 const MARK = { critical: 8, high: 8, medium: 4, low: 2 } // Monaco: 8 error, 4 warning, 2 info
+const VAL = {
+  validated: ['AST Validated Safe', 'ok', ShieldCheck],
+  failed: ['Validation Failed', 'crit', X],
+  incomplete: ['Validation Incomplete (Statistical ML)', 'med', HelpCircle]
+}
 
 function ConfidenceMeter({ confidence, source }) {
   const pct = Math.round((confidence || 0) * 100)
@@ -78,23 +91,16 @@ export default function Results({ theme, analysisId }) {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState({})
   const [error, setError] = useState('')
+  const [generating, setGenerating] = useState(false)
+  const [genError, setGenError] = useState('')
   const ed = useRef(null)
   const deco = useRef(null)
 
-  const getAuthHeaders = () => {
-    const token = localStorage.getItem('cf_token')
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  }
-
   useEffect(() => {
     if (!analysisId) return
-    setError('')
-    fetch(apiUrl(`/api/analyses/${analysisId}/issues/`), { headers: getAuthHeaders() })
-      .then(async r => {
-        if (!r.ok) {
-          const err = await r.json().catch(() => ({}))
-          throw new Error(err.error || 'Could not load results.')
-        }
+    fetch(`/api/analyses/${analysisId}/issues/`)
+      .then(r => {
+        if (!r.ok) throw new Error()
         return r.json()
       })
       .then(d => {
@@ -106,15 +112,40 @@ export default function Results({ theme, analysisId }) {
         })
         setStatus(initStatus)
       })
-      .catch(err => setError(err.message || 'Could not load results. Is the Django server running?'))
+      .catch(() => setError('Could not load results. Is the Django server running?'))
   }, [analysisId])
+
+  const generateFix = async () => {
+    if (!sel || generating) return
+    setGenerating(true)
+    setGenError('')
+    try {
+      const res = await fetch(`/api/issues/${sel.id}/generate-fix/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      })
+      const updated = await res.json()
+      if (!res.ok) {
+        throw new Error(updated.error || 'Failed to generate fix.')
+      }
+      setData(d => ({
+        ...d,
+        issues: d.issues.map(i => (i.id === updated.id ? updated : i)),
+      }))
+      setSel(updated)
+    } catch (err) {
+      setGenError(err.message || 'Error generating fix.')
+    } finally {
+      setGenerating(false)
+    }
+  }
 
   const mark = async v => {
     if (!sel) return
     try {
-      const res = await fetch(apiUrl(`/api/issues/${sel.id}/status/`), {
+      const res = await fetch(`/api/issues/${sel.id}/status/`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: v }),
       })
       const updated = await res.json()
@@ -124,6 +155,7 @@ export default function Results({ theme, analysisId }) {
       setStatus(s => ({ ...s, [sel.id]: v }))
       setData(d => ({
         ...d,
+        code: v === 'applied' && updated.fixed_code ? updated.fixed_code : d.code,
         issues: d.issues.map(i => (i.id === updated.id ? { ...i, status: v } : i)),
       }))
       setSel(s => ({ ...s, status: v }))
@@ -154,36 +186,25 @@ export default function Results({ theme, analysisId }) {
     ])
   }
 
-  const syncMarkers = (issuesList) => {
-    if (!ed.current || !issuesList) return
-    const { editor, monaco } = ed.current
-    const model = editor.getModel()
-    if (!model) return
-    const activeIssues = issuesList.filter(i => status[i.id] !== 'applied' && status[i.id] !== 'ignored')
-    monaco.editor.setModelMarkers(
-      model,
-      'codeforge',
-      activeIssues.map(i => ({
-        startLineNumber: i.line,
-        endLineNumber: i.line,
-        startColumn: 1,
-        endColumn: 200,
-        message: `${i.title} (${i.rule}) - Confidence ${Math.round((i.confidence || 0) * 100)}%`,
-        severity: MARK[i.severity] || 2,
-      }))
-    )
-  }
-
   const onMount = (editor, monaco) => {
     ed.current = { editor, monaco }
     deco.current = editor.createDecorationsCollection([])
-    syncMarkers(data?.issues)
+    if (data?.issues) {
+      monaco.editor.setModelMarkers(
+        editor.getModel(),
+        'codeforge',
+        data.issues.map(i => ({
+          startLineNumber: i.line,
+          endLineNumber: i.line,
+          startColumn: 1,
+          endColumn: 200,
+          message: `${i.title} (${i.rule}) - Confidence ${Math.round((i.confidence || 0) * 100)}%`,
+          severity: MARK[i.severity] || 2,
+        }))
+      )
+    }
     focus(sel)
   }
-
-  useEffect(() => {
-    syncMarkers(data?.issues)
-  }, [data?.issues, status])
 
   useEffect(() => focus(sel), [sel])
 
@@ -208,6 +229,8 @@ export default function Results({ theme, analysisId }) {
   }
 
   const st = sel && status[sel.id]
+  const v = sel && VAL[sel.validation]
+  const ValIcon = v ? v[2] : null
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -378,7 +401,7 @@ export default function Results({ theme, analysisId }) {
           <div className="card detail" style={{ padding: '20px 24px' }}>
             {!sel ? (
               <p className="sub" style={{ textAlign: 'center', padding: 24 }}>
-                Select an issue from the list to view diagnosis and confidence metrics.
+                Select an issue from the list to view diagnosis, confidence metrics, and fix generation.
               </p>
             ) : (
               <>
@@ -465,11 +488,89 @@ export default function Results({ theme, analysisId }) {
                   </div>
                 )}
 
+                {/* Suggested Diff and Validation State */}
+                {sel.fix_diff ? (
+                  <div style={{ marginTop: 16 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0 }}>Synthesized Fix Diff</h3>
+                      {v && (
+                        <span
+                          className="badge"
+                          style={{
+                            '--c': `var(--${v[1]})`,
+                            fontSize: 11,
+                            padding: '3px 8px',
+                            gap: 4
+                          }}
+                        >
+                          {ValIcon && <ValIcon size={13} />}
+                          {v[0]}
+                        </span>
+                      )}
+                    </div>
+                    <div className="diff mono" style={{ fontSize: 12 }}>
+                      {sel.fix_diff.split('\n').map((l, n) => (
+                        <div key={n} className={l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : ''}>
+                          {l}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      marginTop: 16,
+                      padding: 14,
+                      background: 'var(--surface2)',
+                      borderRadius: 8,
+                      border: '1px dashed var(--border)',
+                      fontSize: 12,
+                      color: 'var(--text-muted)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8
+                    }}
+                  >
+                    <Sparkles size={16} color="var(--purple)" />
+                    <span>No patch generated yet. Click "Generate Fix" below to synthesize an AST-validated repair.</span>
+                  </div>
+                )}
+
                 {/* Action Buttons Toolbar */}
                 <div className="actions" style={{ marginTop: 18, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button
                     className="btn"
-                    disabled={!!st}
+                    disabled={generating || !!st}
+                    onClick={generateFix}
+                    title="Synthesize an AI fix and run honest validation"
+                  >
+                    {generating ? <Loader2 size={15} className="spin" /> : <Wand2 size={15} />}
+                    {generating ? 'Synthesizing...' : 'Generate Fix'}
+                  </button>
+
+                  <button
+                    className="btn pri"
+                    disabled={sel.validation !== 'validated' || !!st || generating}
+                    onClick={() => mark('applied')}
+                    title={sel.validation === 'validated' ? 'Apply patch to source code' : 'Only validated fixes can be safely applied'}
+                  >
+                    <Check size={15} />
+                    Apply Fix
+                  </button>
+
+                  <button
+                    className="btn"
+                    disabled={!sel.fix_diff || !!st || generating}
+                    onClick={() => mark('rejected')}
+                    title="Reject generated patch"
+                  >
+                    <X size={15} />
+                    Reject
+                  </button>
+
+                  <button
+                    className="btn"
+                    disabled={!!st || generating}
                     onClick={() => mark('ignored')}
                     title="Ignore finding"
                   >
@@ -477,6 +578,12 @@ export default function Results({ theme, analysisId }) {
                     Ignore
                   </button>
                 </div>
+
+                {genError && (
+                  <p className="err" style={{ marginTop: 10, fontSize: 12 }}>
+                    {genError}
+                  </p>
+                )}
               </>
             )}
           </div>

@@ -136,7 +136,17 @@ def main():
 """)
 
     backend_dir, frontend_dir = find_project_directories()
-    python_exe = sys.executable
+    
+    # Use current running python if django is available, else try venv or fallback
+    try:
+        import django  # noqa: F401
+        python_exe = sys.executable
+    except ImportError:
+        venv_python = backend_dir / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        if venv_python.exists():
+            python_exe = str(venv_python)
+        else:
+            python_exe = sys.executable
 
     log(f"Backend Directory:  {backend_dir}", CYAN)
     log(f"Frontend Directory: {frontend_dir}", CYAN)

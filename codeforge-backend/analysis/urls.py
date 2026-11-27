@@ -18,5 +18,4 @@ urlpatterns = [
     path("compiler/complexity/", views.compiler_complexity),
     path("compiler/languages/", views.compiler_languages),
     path("compiler/inspect/", views.compiler_inspect),
-    path("chatbot/", views.chatbot),
 ]

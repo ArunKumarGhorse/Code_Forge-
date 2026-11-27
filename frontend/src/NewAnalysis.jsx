@@ -28,7 +28,6 @@ import {
   Code2
 } from 'lucide-react'
 import { STAGES } from './data'
-import { apiUrl } from './api'
 
 const MAX_FILE_SIZE = 250 * 1024
 
@@ -219,7 +218,6 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
     setStage(-1)
     setAnalysisId(null)
     setAnalyzing(false)
-    onCodeChange?.('')
   }
 
   // ── Run Code ──────────────────────────────────────────────────────────
@@ -230,7 +228,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
     setRunOutput(null)
     setActiveTab('output')
     try {
-      const res = await fetch(apiUrl('/api/compiler/run/'), {
+      const res = await fetch('/api/compiler/run/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code, language: 'python', stdin: '' }),
@@ -257,7 +255,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
       const token = localStorage.getItem('cf_token')
       const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {}
 
-      const res = await fetch(apiUrl('/api/analyses/'), {
+      const res = await fetch('/api/analyses/', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -286,9 +284,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
     if (!analysisId) return
     const t = setInterval(async () => {
       try {
-        const token = localStorage.getItem('cf_token')
-        const headers = token ? { Authorization: `Bearer ${token}` } : {}
-        const d = await (await fetch(apiUrl(`/api/analyses/${analysisId}/`), { headers })).json()
+        const d = await (await fetch(`/api/analyses/${analysisId}/`)).json()
         setStage(d.stage)
         if (d.status === 'COMPLETED') {
           clearInterval(t)
@@ -520,7 +516,7 @@ export default function NewAnalysis({ onDone, theme, onCodeChange }) {
                 { n: 1, title: 'Write or Upload', desc: 'Paste Python code into the editor or upload a .py file (max 250 KB).' },
                 { n: 2, title: 'Run Code', desc: 'Execute the code in a sandboxed environment. Check stdout / stderr.' },
                 { n: 3, title: 'Analyze Code', desc: 'Run Ruff AST, Bandit SAST, and ML classifier in parallel.' },
-                { n: 4, title: 'View Results', desc: 'See detected issues, severity, and confidence scores.' },
+                { n: 4, title: 'View Results', desc: 'See detected issues, severity, confidence scores, and AI-generated fixes.' },
               ].map(s => (
                 <div key={s.n} style={{
                   display: 'flex', gap: 12, marginBottom: 12,

@@ -25,15 +25,15 @@ import {
   Key,
   Clock,
   UserCheck,
-  History as HistoryIcon
+  History as HistoryIcon,
+  Code2
 } from 'lucide-react'
 import { ORDER, SEV } from './data'
-import { apiUrl } from './api'
 
 const ICON = { critical: Flame, high: ShieldAlert, medium: AlertTriangle, low: Info }
 const STATUS = { COMPLETED: 'ok', RUNNING: 'med', FAILED: 'crit', QUEUED: 'info' }
 
-export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
+export default function Dashboard({ onNew, onSelect, onGoToHistory, onGoToCompiler }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -54,9 +54,9 @@ export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
     const headers = getAuthHeaders()
     try {
       const [dashRes, usersRes, recordsRes] = await Promise.all([
-        fetch(apiUrl('/api/dashboard/'), { headers }),
-        fetch(apiUrl('/api/auth/users/'), { headers }).catch(() => null),
-        fetch(apiUrl('/api/auth/records/'), { headers }).catch(() => null),
+        fetch('/api/dashboard/', { headers }),
+        fetch('/api/auth/users/', { headers }).catch(() => null),
+        fetch('/api/auth/records/', { headers }).catch(() => null),
       ])
 
       if (!dashRes.ok) throw new Error('Failed to load dashboard data.')
@@ -154,9 +154,7 @@ export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
             </span>
           </div>
           <p className="sub">
-            {user?.email
-              ? `Private workspace for ${user.name || user.username} (${user.email}) — isolated scans, findings & audit metrics`
-              : 'Continuous AST scanning, SAST heuristics, and static security metrics'}
+            Continuous AST scanning, SAST heuristics, and verified automated AI remediation metrics
           </p>
         </div>
 
@@ -170,6 +168,17 @@ export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
             <RotateCcw size={14} className={refreshing ? 'spin' : ''} />
             {refreshing ? 'Updating...' : 'Sync Data'}
           </button>
+
+          {onGoToCompiler && (
+            <button
+              className="btn sm"
+              onClick={onGoToCompiler}
+              title="Open Competitive Programming Compiler"
+            >
+              <Code2 size={14} />
+              CP Compiler
+            </button>
+          )}
 
           <button
             className="btn sm"
@@ -448,7 +457,10 @@ export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <Users size={14} />
-              <span>My Account Profile</span>
+              <span>Registered Users Table</span>
+              <span className="badge" style={{ '--c': bottomTab === 'users' ? 'rgba(255,255,255,0.25)' : 'var(--cyan)', fontSize: 10, padding: '1px 6px' }}>
+                {usersList.length}
+              </span>
             </button>
 
             <button
@@ -458,7 +470,7 @@ export default function Dashboard({ user, onNew, onSelect, onGoToHistory }) {
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <Key size={14} />
-              <span>My Login Activity</span>
+              <span>Login & Registration Log</span>
               <span className="badge" style={{ '--c': bottomTab === 'logins' ? 'rgba(255,255,255,0.25)' : 'var(--ok)', fontSize: 10, padding: '1px 6px' }}>
                 {loginRecords.length}
               </span>

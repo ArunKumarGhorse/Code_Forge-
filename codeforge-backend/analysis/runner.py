@@ -32,14 +32,13 @@ def run_analysis(analysis_id):
 
             ruff = json.loads(_run([sys.executable, "-m", "ruff", "check", path, "--output-format", "json"]) or "[]")
             for r in ruff:
-                is_syntax = r.get("code") in (None, "invalid-syntax")
                 Issue.objects.create(
                     analysis=analysis,
                     title=r["message"],
-                    severity="high" if is_syntax else "low",
+                    severity="high" if r["code"] is None else "low",  # code None = syntax error
                     confidence=0.99,
                     line=r["location"]["row"],
-                    rule="SYNTAX" if is_syntax else r["code"],
+                    rule=r["code"] or "SYNTAX",
                     source="Ruff",
                     what=r["message"],
                 )

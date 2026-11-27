@@ -9,37 +9,47 @@ echo.
 
 cd /d "%~dp0"
 
-:: If inside Code_Forge--arun or parent, check path
+:: If inside parent folder and Code_Forge--arun exists, check paths
 if exist "Code_Forge--arun\start.py" (
-    cd "Code_Forge--arun"
+    set "PROJECT_ROOT=%~dp0Code_Forge--arun"
+) else (
+    set "PROJECT_ROOT=%~dp0"
 )
 
 :: Detect Python executable
 set "PYTHON_CMD="
 
-:: 1. Check if python is in PATH
+:: 1. Check Miniconda / Anaconda first (fastest and most reliable system Python)
+if exist "%USERPROFILE%\miniconda3\python.exe" (
+    set "PYTHON_CMD=%USERPROFILE%\miniconda3\python.exe"
+    goto :FoundPython
+)
+if exist "%USERPROFILE%\anaconda3\python.exe" (
+    set "PYTHON_CMD=%USERPROFILE%\anaconda3\python.exe"
+    goto :FoundPython
+)
+
+:: 2. Check python in PATH
 where python >nul 2>&1
 if %errorlevel% equ 0 (
     set "PYTHON_CMD=python"
     goto :FoundPython
 )
 
-:: 2. Check py launcher
+:: 3. Check virtual environments
+if exist "%PROJECT_ROOT%\codeforge-backend\.venv\Scripts\python.exe" (
+    set "PYTHON_CMD=%PROJECT_ROOT%\codeforge-backend\.venv\Scripts\python.exe"
+    goto :FoundPython
+)
+if exist "codeforge-backend\.venv\Scripts\python.exe" (
+    set "PYTHON_CMD=%CD%\codeforge-backend\.venv\Scripts\python.exe"
+    goto :FoundPython
+)
+
+:: 4. Check py launcher
 where py >nul 2>&1
 if %errorlevel% equ 0 (
     set "PYTHON_CMD=py"
-    goto :FoundPython
-)
-
-:: 3. Check miniconda3
-if exist "%USERPROFILE%\miniconda3\python.exe" (
-    set "PYTHON_CMD=%USERPROFILE%\miniconda3\python.exe"
-    goto :FoundPython
-)
-
-:: 4. Check anaconda3
-if exist "%USERPROFILE%\anaconda3\python.exe" (
-    set "PYTHON_CMD=%USERPROFILE%\anaconda3\python.exe"
     goto :FoundPython
 )
 
@@ -65,7 +75,12 @@ echo Using Python: %PYTHON_CMD%
 echo Starting setup and launching project...
 echo.
 
-"%PYTHON_CMD%" start.py %*
+if exist "%PROJECT_ROOT%\start.py" (
+    cd /d "%PROJECT_ROOT%"
+    "%PYTHON_CMD%" start.py %*
+) else (
+    "%PYTHON_CMD%" start.py %*
+)
 
 if %errorlevel% neq 0 (
     echo.

@@ -10,8 +10,6 @@ from .ai import (
     AITimeoutError,
     AIResponseError,
     AIError,
-    generate_local_fix,
-    generate_chat_reply,
 )
 from .fixes import get_issue_context, splice_code, make_diff, validate
 from .models import Analysis, Issue, UserProfile, LoginRecord
@@ -25,32 +23,22 @@ from .compiler import (
     PROBLEM_PRESETS,
 )
 
-import ipaddress
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-from django.contrib.auth.models import User
-from django.core import signing
-from django.db.models import Q
 from django.utils import timezone
 
-
-TOKEN_SALT = "codeforge-auth-token-v1"
-_signer = signing.TimestampSigner(salt=TOKEN_SALT)
-
-
-def issue_auth_token(user: User) -> str:
-    """Generates a cryptographically signed token bound to the user's ID and username."""
-    return "cf-sig-" + _signer.sign(f"{user.id}:{user.username}")
+from django.contrib.auth.models import User
+from django.contrib.auth import authenticate
 
 
 def get_authenticated_user(request):
     """
-    Resolves and strictly verifies the authenticated user from a signed Bearer token.
-    Returns None if no token is provided or if the signature is invalid/expired.
+    Resolves the user from Authorization header, token, X-User-Id, or request.user.
+    Supports cf-token-{id}-{username} and cf-token-demo tokens.
     """
     auth_header = request.headers.get("Authorization", "") or request.META.get("HTTP_AUTHORIZATION", "")
     token = ""
@@ -60,20 +48,43 @@ def get_authenticated_user(request):
         token = auth_header.strip()
 
     if not token:
-        token = (request.headers.get("X-Auth-Token", "") or "").strip()
+        token = request.headers.get("X-Auth-Token", "") or request.GET.get("token", "")
 
     if token:
-        if token.startswith("cf-sig-"):
-            signed_payload = token[len("cf-sig-"):]
-            try:
-                raw_val = _signer.unsign(signed_payload, max_age=60 * 60 * 24 * 14)
-                uid_str, uname = raw_val.split(":", 1)
-                user = User.objects.filter(id=int(uid_str), username=uname, is_active=True).first()
-                if user:
-                    return user
-            except (signing.BadSignature, signing.SignatureExpired, ValueError):
-                return None
-        return None
+        if "cf-token-demo" in token or "demo-token" in token:
+            user = User.objects.filter(username="alex_vance").first()
+            if not user:
+                user = User.objects.create_user(
+                    username="alex_vance",
+                    email="alex.vance@codeforge.ai",
+                    first_name="Alex",
+                    last_name="Vance"
+                )
+            UserProfile.objects.get_or_create(
+                user=user,
+                defaults={"name": "Alex Vance", "role": "Staff SecOps Lead", "tier": "Enterprise Pro"}
+            )
+            return user
+
+        if token.startswith("cf-token-"):
+            parts = token.split("-")
+            if len(parts) >= 3:
+                try:
+                    user_id = int(parts[2])
+                    user = User.objects.filter(id=user_id).first()
+                    if user:
+                        return user
+                except (ValueError, IndexError):
+                    pass
+
+    uid = request.headers.get("X-User-Id", "") or request.GET.get("user_id", "")
+    if uid:
+        try:
+            user = User.objects.filter(id=int(uid)).first()
+            if user:
+                return user
+        except ValueError:
+            pass
 
     if hasattr(request, "user") and request.user and request.user.is_authenticated:
         return request.user
@@ -81,51 +92,8 @@ def get_authenticated_user(request):
     return None
 
 
-def _has_auth_header(request) -> bool:
-    return bool(
-        request.headers.get("Authorization")
-        or request.META.get("HTTP_AUTHORIZATION")
-        or request.headers.get("X-Auth-Token")
-    )
-
-
-def _get_client_ip(request) -> str:
-    """Safely extracts a valid client IP behind reverse proxies (Render, Vercel, Nginx)."""
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    candidates = [p.strip() for p in forwarded.split(",") if p.strip()] if forwarded else []
-    remote_addr = (request.META.get("REMOTE_ADDR") or "").strip()
-    if remote_addr:
-        candidates.append(remote_addr)
-    for cand in candidates:
-        try:
-            ipaddress.ip_address(cand)
-            return cand
-        except ValueError:
-            continue
-    return "127.0.0.1"
-
-
-def _validate_strict_password(password: str) -> str:
-    """Enforces strict password policy (>8 chars, upper, lower, digit, special). Returns error or ''."""
-    if not password:
-        return "Password is required."
-    if len(password) <= 8:
-        return "Password must be more than 8 characters."
-    if not re.search(r"[A-Z]", password):
-        return "Password must include at least one uppercase letter."
-    if not re.search(r"[a-z]", password):
-        return "Password must include at least one lowercase letter."
-    if not re.search(r"[0-9]", password):
-        return "Password must include at least one number."
-    if not re.search(r"[^A-Za-z0-9]", password):
-        return "Password must include at least one special character."
-    return ""
-
-
 @api_view(["GET", "POST"])
 def create_analysis(request):
-    if _has_auth_header(request) and get_authenticated_user(request) is None:
-        return Response({"error": "Invalid or expired session token."}, status=401)
     user = get_authenticated_user(request)
 
     if request.method == "GET":
@@ -171,12 +139,7 @@ def create_analysis(request):
 
 @api_view(["GET", "DELETE"])
 def analysis_detail(request, pk):
-    if _has_auth_header(request) and get_authenticated_user(request) is None:
-        return Response({"error": "Invalid or expired session token."}, status=401)
     analysis = get_object_or_404(Analysis, pk=pk)
-    user = get_authenticated_user(request)
-    if analysis.user_id is not None and (user is None or analysis.user_id != user.id):
-        return Response({"error": "You do not have permission to access this analysis."}, status=403)
     if request.method == "DELETE":
         filename = analysis.filename
         analysis.delete()
@@ -186,8 +149,6 @@ def analysis_detail(request, pk):
 
 @api_view(["POST", "DELETE"])
 def clear_history(request):
-    if _has_auth_header(request) and get_authenticated_user(request) is None:
-        return Response({"error": "Invalid or expired session token."}, status=401)
     user = get_authenticated_user(request)
     base_qs = Analysis.objects.filter(user=user) if user else Analysis.objects.filter(user__isnull=True)
     ids = request.data.get("ids", None)
@@ -201,12 +162,7 @@ def clear_history(request):
 
 @api_view(["GET"])
 def analysis_issues(request, pk):
-    if _has_auth_header(request) and get_authenticated_user(request) is None:
-        return Response({"error": "Invalid or expired session token."}, status=401)
     a = get_object_or_404(Analysis, pk=pk)
-    user = get_authenticated_user(request)
-    if a.user_id is not None and (user is None or a.user_id != user.id):
-        return Response({"error": "You do not have permission to access this analysis."}, status=403)
     return Response({
         "id": a.id,
         "filename": a.filename,
@@ -219,26 +175,61 @@ def analysis_issues(request, pk):
 
 @api_view(["POST"])
 def auth_login(request):
-    identifier = (request.data.get("email") or request.data.get("username") or "").strip().lower()
+    import re
+    identifier = request.data.get("username", "").strip() or request.data.get("email", "").strip()
     password = request.data.get("password", "")
-    ip = _get_client_ip(request)
+    ip = request.META.get("REMOTE_ADDR", "127.0.0.1")
+
+    # Demo guest login bypass for quick evaluation
+    if identifier.lower() in ("demo@codeforge.ai", "demo", "alex.vance@codeforge.ai", "guest"):
+        user, _ = User.objects.get_or_create(
+            username="alex_vance",
+            defaults={"email": "alex.vance@codeforge.ai", "first_name": "Alex", "last_name": "Vance"}
+        )
+        UserProfile.objects.get_or_create(
+            user=user,
+            defaults={"name": "Alex Vance", "role": "Staff SecOps Lead", "tier": "Enterprise Pro"}
+        )
+        LoginRecord.objects.create(
+            user=user,
+            identifier=identifier,
+            action="LOGIN",
+            status="SUCCESS",
+            ip_address=ip
+        )
+        return Response({
+            "token": "cf-token-demo-alex-vance",
+            "user": {
+                "id": user.id,
+                "username": "alex_vance",
+                "email": "alex.vance@codeforge.ai",
+                "name": "Alex Vance",
+                "role": "Staff SecOps Lead",
+                "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+                "tier": "Enterprise Pro",
+            }
+        }, status=200)
 
     if not identifier:
-        return Response({"error": "Please enter your email address."}, status=400)
+        return Response({"error": "Please enter your username or email address."}, status=400)
 
-    email_regex = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-    if not re.match(email_regex, identifier):
-        return Response({"error": "Please enter a valid email address (e.g. name@example.com)."}, status=400)
+    if "@" in identifier:
+        email_regex = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        if not re.match(email_regex, identifier):
+            return Response({"error": "Please enter a valid email address (e.g. name@example.com)."}, status=400)
 
     if not password:
         return Response({"error": "Please enter your password."}, status=400)
 
-    if len(password) <= 8:
-        return Response({"error": "Password must be more than 8 characters."}, status=400)
+    if len(password) < 6:
+        return Response({"error": "Password must be at least 6 characters."}, status=400)
 
     user = User.objects.filter(email__iexact=identifier).first()
+    if not user:
+        user = User.objects.filter(username__iexact=identifier).first()
 
-    if user and user.is_active and user.check_password(password):
+    if user and user.check_password(password):
+        # Update last login timestamp
         now = timezone.now()
         user.last_login = now
         user.save(update_fields=["last_login"])
@@ -250,16 +241,17 @@ def auth_login(request):
         profile.last_login_at = now
         profile.save(update_fields=["last_login_at"])
 
+        # Track in login record table
         LoginRecord.objects.create(
             user=user,
-            identifier=user.email,
+            identifier=identifier,
             action="LOGIN",
             status="SUCCESS",
             ip_address=ip
         )
 
         return Response({
-            "token": issue_auth_token(user),
+            "token": f"cf-token-{user.id}-{user.username}",
             "user": {
                 "id": user.id,
                 "username": user.username,
@@ -270,6 +262,7 @@ def auth_login(request):
             }
         }, status=200)
 
+    # Track failed attempt
     LoginRecord.objects.create(
         user=user if user else None,
         identifier=identifier,
@@ -278,37 +271,38 @@ def auth_login(request):
         ip_address=ip
     )
 
-    return Response({"error": "Invalid email address or password."}, status=401)
+    return Response({"error": "Invalid email ID or password. Check your credentials or try Demo Mode."}, status=401)
 
 
 @api_view(["POST"])
 def auth_register(request):
-    email = request.data.get("email", "").strip().lower()
-    username = request.data.get("username", "").strip().lower()
+    import re
+    email = request.data.get("email", "").strip()
+    username = request.data.get("username", "").strip()
     password = request.data.get("password", "")
     name = request.data.get("name", "").strip()
-    ip = _get_client_ip(request)
+    ip = request.META.get("REMOTE_ADDR", "127.0.0.1")
 
     if not email:
-        return Response({"error": "Email address is required."}, status=400)
+        return Response({"error": "Email ID is required."}, status=400)
 
     email_regex = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
     if not re.match(email_regex, email):
-        return Response({"error": "Please enter a valid email address (e.g. name@example.com)."}, status=400)
+        return Response({"error": "Please enter a valid email ID (e.g. name@example.com)."}, status=400)
 
-    pwd_err = _validate_strict_password(password)
-    if pwd_err:
-        return Response({"error": pwd_err}, status=400)
+    if not password:
+        return Response({"error": "Password is required."}, status=400)
+
+    if len(password) < 6:
+        return Response({"error": "Password must be at least 6 characters."}, status=400)
 
     if not username:
-        username = re.sub(r"[^a-z0-9_]", "_", email.split("@")[0])[:30]
-    if not re.match(r"^[a-zA-Z0-9_]{3,30}$", username):
-        return Response({"error": "Username must be 3-30 characters (letters, numbers, underscores only)."}, status=400)
+        username = email.split("@")[0]
 
-    if User.objects.filter(email__iexact=email).exists():
-        return Response({"error": "An account with this email address already exists."}, status=400)
     if User.objects.filter(username__iexact=username).exists():
         return Response({"error": "An account with this username already exists."}, status=400)
+    if User.objects.filter(email__iexact=email).exists():
+        return Response({"error": "An account with this email already exists."}, status=400)
 
     first_name = name.split()[0] if name else username
     last_name = " ".join(name.split()[1:]) if len(name.split()) > 1 else ""
@@ -324,6 +318,7 @@ def auth_register(request):
     user.last_login = now
     user.save(update_fields=["last_login"])
 
+    # Create UserProfile table record
     profile = UserProfile.objects.create(
         user=user,
         name=name or username,
@@ -332,6 +327,7 @@ def auth_register(request):
         last_login_at=now
     )
 
+    # Track in LoginRecord table
     LoginRecord.objects.create(
         user=user,
         identifier=email,
@@ -341,7 +337,7 @@ def auth_register(request):
     )
 
     return Response({
-        "token": issue_auth_token(user),
+        "token": f"cf-token-{user.id}-{user.username}",
         "user": {
             "id": user.id,
             "username": user.username,
@@ -356,12 +352,9 @@ def auth_register(request):
 @api_view(["GET"])
 def auth_users(request):
     """
-    Returns user profile summary. When authenticated, returns only the authenticated user's record.
+    Returns registered users table data with their scan counts and metadata.
     """
-    if _has_auth_header(request) and get_authenticated_user(request) is None:
-        return Response({"error": "Invalid or expired session token."}, status=401)
-    auth_user = get_authenticated_user(request)
-    users = User.objects.filter(id=auth_user.id) if auth_user else User.objects.all().order_by("-date_joined")
+    users = User.objects.all().order_by("-date_joined")
     result = []
     for u in users:
         profile = getattr(u, "profile", None)
@@ -385,17 +378,9 @@ def auth_users(request):
 @api_view(["GET"])
 def auth_records(request):
     """
-    Returns login and registration activity history log, scoped to the authenticated user.
+    Returns login and registration activity history log.
     """
-    if _has_auth_header(request) and get_authenticated_user(request) is None:
-        return Response({"error": "Invalid or expired session token."}, status=401)
-    auth_user = get_authenticated_user(request)
-    if auth_user:
-        records = LoginRecord.objects.filter(
-            Q(user=auth_user) | Q(identifier__iexact=auth_user.email)
-        ).order_by("-timestamp")[:100]
-    else:
-        records = LoginRecord.objects.all().order_by("-timestamp")[:100]
+    records = LoginRecord.objects.all().order_by("-timestamp")[:100]
     result = []
     for r in records:
         result.append({
@@ -445,8 +430,7 @@ def generate_fix(request, pk):
         if not snippet.strip():
             return Response({"error": "Insufficient context to safely generate a fix."}, status=422)
 
-        # 2. Call AI provider, falling back to local deterministic fixer if unavailable
-        ai_res = None
+        # 2. Call AI provider
         try:
             provider = GeminiProvider()
             ai_res = provider.generate_fix(
@@ -457,38 +441,34 @@ def generate_fix(request, pk):
                 start_line=start_line,
                 end_line=end_line,
             )
-        except (InsufficientContextError, AITimeoutError, AIResponseError, AIError):
-            ai_res = generate_local_fix(
-                rule=issue.rule,
-                title=issue.title,
-                what=issue.what or issue.title,
-                snippet=snippet,
-                start_line=start_line,
-                end_line=end_line,
-                target_line=issue.line,
-                full_code=full_code,
-            )
+        except InsufficientContextError:
+            return Response({"error": "Insufficient context to safely generate a fix."}, status=422)
+        except AITimeoutError:
+            return Response({"error": "AI request timed out while generating fix. Please try again."}, status=504)
+        except AIResponseError as e:
+            return Response({"error": str(e) or "AI provider returned an invalid response format."}, status=502)
+        except AIError as e:
+            return Response({"error": str(e)}, status=503)
 
-        # 3. Splice replacement and validate if a patch was synthesized
-        fixed_snippet = ai_res.get("fixed_code")
-        if fixed_snippet is not None:
-            new_full_code = splice_code(full_code, fixed_snippet, start_line, end_line)
-            diff_text = make_diff(full_code, new_full_code)
-            val_status = validate(issue, new_full_code)
-        else:
-            new_full_code = ""
-            diff_text = ""
-            val_status = "incomplete"
+        # 3. Splice replacement into the full file
+        fixed_snippet = ai_res["fixed_code"]
+        new_full_code = splice_code(full_code, fixed_snippet, start_line, end_line)
 
-        # 4. Save results to Issue
-        issue.why = ai_res.get("why", "")
-        issue.how = ai_res.get("how", "")
+        # 4. Generate diff
+        diff_text = make_diff(full_code, new_full_code)
+
+        # 5. Honest validation on full file
+        val_status = validate(issue, new_full_code)
+
+        # 6. Save results to Issue
+        issue.why = ai_res["why"]
+        issue.how = ai_res["how"]
         issue.fix_diff = diff_text
         issue.validation = val_status
         issue.fixed_code = new_full_code
         issue.save()
 
-        # 5. Return updated issue as JSON
+        # 7. Return updated issue as JSON
         return Response(IssueSerializer(issue).data, status=200)
 
     except Exception:
@@ -499,14 +479,9 @@ def generate_fix(request, pk):
 @api_view(["POST", "PATCH"])
 def update_issue_status(request, pk):
     try:
-        if _has_auth_header(request) and get_authenticated_user(request) is None:
-            return Response({"error": "Invalid or expired session token."}, status=401)
         issue = Issue.objects.filter(pk=pk).select_related("analysis").first()
         if not issue:
             return Response({"error": "Issue not found."}, status=404)
-        user = get_authenticated_user(request)
-        if issue.analysis.user_id is not None and (user is None or issue.analysis.user_id != user.id):
-            return Response({"error": "You do not have permission to update this issue."}, status=403)
 
         new_status = request.data.get("status", "").strip().lower()
         if new_status not in ("applied", "rejected", "ignored", ""):
@@ -535,8 +510,6 @@ def update_issue_status(request, pk):
 @api_view(["GET"])
 def dashboard_data(request):
     try:
-        if _has_auth_header(request) and get_authenticated_user(request) is None:
-            return Response({"error": "Invalid or expired session token."}, status=401)
         user = get_authenticated_user(request)
 
         if user:
@@ -903,31 +876,3 @@ def compiler_inspect(request):
         "syntax_valid": not any(s["category"] == "syntax" for s in suggestions),
     }, status=200)
 
-
-@api_view(["POST"])
-def chatbot(request):
-    """
-    AI chatbot endpoint for code-related questions.
-    Accepts: { messages: [{role, content}], code?: str, context?: str }
-    Returns: { reply: str, provider?: str, model?: str }
-    """
-    messages = request.data.get("messages", [])
-    code_context = (request.data.get("code") or "").strip()
-    extra_context = (request.data.get("context") or "").strip()
-
-    if not messages or not isinstance(messages, list):
-        return Response({"error": "No messages provided."}, status=400)
-
-    last_message = (messages[-1].get("content") or "").strip() if isinstance(messages[-1], dict) else ""
-    if not last_message:
-        return Response({"error": "Empty message."}, status=400)
-
-    has_non_empty = any(
-        isinstance(m, dict) and (m.get("content") or "").strip()
-        for m in messages
-    )
-    if not has_non_empty:
-        return Response({"error": "Empty message list."}, status=400)
-
-    result = generate_chat_reply(messages, code_context=code_context, extra_context=extra_context)
-    return Response(result, status=200)

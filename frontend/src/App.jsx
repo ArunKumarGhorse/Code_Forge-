@@ -11,7 +11,7 @@ import {
   LogIn,
   LogOut,
   User as UserIcon,
-  Sparkles,
+  Code2,
 } from 'lucide-react'
 import LandingPage from './LandingPage'
 import Auth from './Auth'
@@ -19,39 +19,30 @@ import Dashboard from './Dashboard'
 import NewAnalysis from './NewAnalysis'
 import Results from './Results'
 import History from './History'
-import { apiUrl } from './api'
+import Compiler from './Compiler'
 
-// Nav items inside the workspace: Dashboard -> New Analysis -> History
+// Nav items inside the workspace
 const NAV = [
   ['dash', 'Dashboard', LayoutDashboard],
   ['new', 'New Analysis', FilePlus2],
+  ['compiler', 'CP Compiler', Code2],
   ['history', 'History', HistoryIcon],
 ]
 
 export default function App() {
-  // Check if user has a valid stored token & user object
   const [user, setUser] = useState(() => {
     try {
-      const token = localStorage.getItem('cf_token')
       const stored = localStorage.getItem('cf_user')
-      if (!token || !stored || token === 'demo-token' || token.includes('cf-token-demo')) {
-        localStorage.removeItem('cf_token')
-        localStorage.removeItem('cf_user')
-        return null
-      }
-      return JSON.parse(stored)
+      return stored ? JSON.parse(stored) : null
     } catch {
       return null
     }
   })
 
-  // Start on landing page (or dashboard if already logged in with a token)
   const [page, setPage] = useState(() => {
-    const token = localStorage.getItem('cf_token')
-    const stored = localStorage.getItem('cf_user')
-    return token && stored && !token.includes('demo') ? 'dash' : 'landing'
+    return localStorage.getItem('cf_user') ? 'dash' : 'landing'
   })
-  const [authMode, setAuthMode] = useState('login') // 'login' | 'signup'
+  const [authMode, setAuthMode] = useState('login')
 
   const [analysisId, setAnalysisId] = useState(null)
   const [theme, setTheme] = useState(() =>
@@ -62,35 +53,7 @@ export default function App() {
     localStorage.setItem('cf-theme', theme)
   }, [theme])
 
-  // Strictly verify token against backend on startup / user change
-  useEffect(() => {
-    const token = localStorage.getItem('cf_token')
-    if (!token) return
-    fetch(apiUrl('/api/auth/me/'), {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async res => {
-        if (res.status === 401) {
-          localStorage.removeItem('cf_token')
-          localStorage.removeItem('cf_user')
-          setUser(null)
-          setAnalysisId(null)
-          setPage('auth')
-          return
-        }
-        if (res.ok) {
-          const data = await res.json()
-          if (data.authenticated && data.user) {
-            localStorage.setItem('cf_user', JSON.stringify(data.user))
-            setUser(data.user)
-          }
-        }
-      })
-      .catch(() => {})
-  }, [])
-
   const handleLoginSuccess = (userData) => {
-    setAnalysisId(null)
     setUser(userData)
     setPage('dash')
   }
@@ -98,19 +61,13 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('cf_token')
     localStorage.removeItem('cf_user')
-    setAnalysisId(null)
     setUser(null)
-    setPage('auth')
-    setAuthMode('login')
-  }
-
-  const openAnalysis = (id) => {
-    setAnalysisId(id)
-    setPage('res')
+    setPage('landing')
   }
 
   const handleAnalysisDone = (id) => {
-    openAnalysis(id)
+    setAnalysisId(id)
+    setPage('res')
   }
 
   // ── 1. Full-screen Landing Page ──────────────────────────────────────────
@@ -130,7 +87,7 @@ export default function App() {
   }
 
   // ── 2. Full-screen Auth (Login / Sign Up) Page ───────────────────────────
-  if (page === 'auth' || !user) {
+  if (page === 'auth') {
     return (
       <Auth
         initialMode={authMode}
@@ -141,41 +98,30 @@ export default function App() {
   }
 
   // ── 3. Workspace Pages ───────────────────────────────────────────────────
+  const isFullHeightPage = page === 'new' || page === 'compiler'
+
   const pages = {
     dash: (
       <Dashboard
-        key={user.id}
-        user={user}
+        key={user ? user.id : 'guest'}
         onNew={() => setPage('new')}
-        onSelect={openAnalysis}
+        onSelect={id => { setAnalysisId(id); setPage('res') }}
         onGoToHistory={() => setPage('history')}
+        onGoToCompiler={() => setPage('compiler')}
       />
     ),
     new: (
       <NewAnalysis
-        key={user.id}
+        key={user ? user.id : 'guest'}
         theme={theme}
         onDone={handleAnalysisDone}
+        onCodeChange={() => {}}
       />
     ),
-    res: (
-      <Results
-        key={`${user.id}-${analysisId || 'none'}`}
-        theme={theme}
-        analysisId={analysisId}
-      />
-    ),
-    history: (
-      <History
-        key={user.id}
-        onSelect={openAnalysis}
-        onNew={() => setPage('new')}
-      />
-    ),
+    compiler: <Compiler key={user ? user.id : 'guest'} theme={theme} />,
+    res: <Results theme={theme} analysisId={analysisId} />,
+    history: <History key={user ? user.id : 'guest'} onSelect={id => { setAnalysisId(id); setPage('res') }} />,
   }
-
-  // Full-height zero-padding layout for editor
-  const isFullHeightPage = page === 'new'
 
   return (
     <div className="app" style={isFullHeightPage ? { height: '100vh', overflow: 'hidden' } : {}}>
