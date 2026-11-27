@@ -24,7 +24,7 @@ graph TD
         Runner --> Bandit[Bandit Security Scanner]
         Runner --> ML[Scikit-Learn AST Model]
         
-        AIProvider --> GeminiAPI[Google Gemini 1.5 / 2.0 API]
+        AIProvider --> GeminiAPI[Google Gemini API]
         
         CompilerEngine --> SubprocessRunner[Sandboxed Subprocess Execution]
         SubprocessRunner --> Runtimes[Python / Node.js / GCC / Clang / Java]
@@ -86,9 +86,7 @@ minor/
             ├── Compiler.jsx  # CP arena: editor, multi-language runner, judge & Big-O analyzer
             ├── Dashboard.jsx # Metrics, tool breakdown, severity distribution
             ├── History.jsx   # Historical scan viewer & past run reloader
-            ├── Chatbot.jsx   # Floating AI assistant widget
-            ├── ChatPage.jsx  # Full-screen conversational code repair interface
-            ├── Auth.jsx      # User authentication modal & registration UI
+            ├── Auth.jsx      # User authentication & registration UI (email/username + demo)
             └── data.js       # Starter code snippets and CP problem templates
 ```
 
@@ -108,7 +106,7 @@ minor/
 - **Confidence Output**: Predicts a probability score ($0.0 \dots 1.0$). If score $\ge 0.5$, an issue is flagged as `ML model (unverified)`.
 
 ### 3.3 AI Explanation & Targeted Auto-Fix Engine
-- **Provider**: Google Gemini API via `analysis/ai.py` (`GeminiProvider`).
+- **Provider**: Google Gemini API via `analysis/ai.py` (`GeminiProvider`) with multi-key round-robin rotation (`GEMINI_API_KEYS`), automatic rate-limit cooldown, and model failover (`gemini-2.5-flash-lite`, `gemini-flash-latest`, `gemini-2.5-flash`, `gemini-3-flash-preview`, `gemini-pro-latest`).
 - **Prompt Injection Defense**:
   - Code submitted to Gemini is enclosed in unambiguous boundary tags:
     ```

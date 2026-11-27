@@ -39,7 +39,7 @@ pip install -r requirements.txt
 
 # 3. Create .env from template
 cp .env.example .env
-# Edit .env and supply your GEMINI_API_KEY (optional for local non-AI testing)
+# Edit .env and supply your GEMINI_API_KEYS (comma-separated, optional for local non-AI testing)
 
 # 4. Run database migrations
 python manage.py migrate

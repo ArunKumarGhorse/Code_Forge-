@@ -56,10 +56,8 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
     setTouched(prev => ({ ...prev, [field]: true }))
   }
 
-  // ── Validation Rules ─────────────────────────────────────────────────────
   const errors = {}
 
-  // Email / Username validation
   if (!email.trim()) {
     errors.email = mode === 'login' ? 'Email or username is required.' : 'Email address is required.'
   } else if (mode === 'signup' && !EMAIL_REGEX.test(email.trim())) {
@@ -98,7 +96,6 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
 
   const isValid = Object.keys(errors).length === 0
 
-  // ── Password Strength Rules (Signup) ────────────────────────────────────
   const pwdChecks = {
     length: password.length >= 9,
     upper: /[A-Z]/.test(password),
@@ -110,7 +107,6 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
   const strengthLabels = ['Too Weak', 'Fair', 'Good', 'Strong']
   const strengthColors = ['var(--crit)', 'var(--high)', 'var(--med)', 'var(--ok)']
 
-  // ── Form Submission ──────────────────────────────────────────────────────
   const handleSubmit = async e => {
     e.preventDefault()
     setServerError('')
@@ -164,7 +160,6 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
     }
   }
 
-  // ── 1-Click Demo Login ───────────────────────────────────────────────────
   const handleDemoLogin = async () => {
     setLoading(true)
     setServerError('')

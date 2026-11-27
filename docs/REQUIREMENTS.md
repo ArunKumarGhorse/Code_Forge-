@@ -32,7 +32,7 @@ CodeForge solves these challenges by combining:
 ## 3. Functional Requirements
 
 ### FR-1: Code Ingestion & Analysis Management
-- **FR-1.1**: The system must allow users to upload single Python (`.py`) files up to 200 KB via drag-and-drop or file picker.
+- **FR-1.1**: The system must allow users to upload single Python (`.py`) files up to 250 KB via drag-and-drop or file picker.
 - **FR-1.2**: The system must support direct code pasting into a Monaco Editor interface.
 - **FR-1.3**: The system must track each analysis run with status states (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`) and step progress.
 - **FR-1.4**: Users must be able to view past scan history and reload previous analyses.
@@ -95,7 +95,7 @@ CodeForge solves these challenges by combining:
 ### NFR-2: Security & Isolation
 - User-submitted Python code for analysis must **never** be executed by the backend Python interpreter.
 - Code execution in the CP Arena must be isolated within dedicated temporary directories with stdout/stderr buffers capped (50 KB stdout, 20 KB stderr).
-- Database credentials and API keys (e.g., `GEMINI_API_KEY`) must be stored in `.env` and never committed to source control.
+- Database credentials and API keys (e.g., `GEMINI_API_KEYS`) must be stored in `.env` and never committed to source control.
 
 ### NFR-3: Reliability & Robustness
 - In the event of a Gemini API outage, network failure, or missing API key, the system must degrade gracefully: deterministic static analysis must continue to function normally.

@@ -2,10 +2,6 @@ import ast
 import json
 import os
 import re
-try:
-    import resource
-except ImportError:
-    resource = None
 import shutil
 import subprocess
 import sys
@@ -16,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 try:
     import resource
-except ImportError:  # Windows
+except ImportError:
     resource = None
 
 LANGUAGE = {
@@ -40,7 +36,7 @@ SUPPORTED_LANGUAGES = {
     "cpp": {
         "id": "cpp",
         "name": "C++ (C++17)",
-        "version": "Clang / G++ C++17",
+        "version": "g++ / clang++",
         "extension": ".cpp",
         "monaco": "cpp",
         "is_compiled": True,
@@ -49,7 +45,7 @@ SUPPORTED_LANGUAGES = {
     "c": {
         "id": "c",
         "name": "C (C11)",
-        "version": "Clang / GCC C11",
+        "version": "gcc / clang",
         "extension": ".c",
         "monaco": "c",
         "is_compiled": True,
@@ -58,7 +54,7 @@ SUPPORTED_LANGUAGES = {
     "javascript": {
         "id": "javascript",
         "name": "JavaScript (Node.js)",
-        "version": "Node.js v20+",
+        "version": "Node 18+",
         "extension": ".js",
         "monaco": "javascript",
         "is_compiled": False,
@@ -67,11 +63,11 @@ SUPPORTED_LANGUAGES = {
     "java": {
         "id": "java",
         "name": "Java",
-        "version": "Java 17+",
+        "version": "JDK 17+",
         "extension": ".java",
         "monaco": "java",
         "is_compiled": True,
-        "available": bool(shutil.which("javac")),
+        "available": bool(shutil.which("javac") and shutil.which("java")),
     },
 }
 
@@ -97,22 +93,7 @@ int main() {
     cout << "CodeForge C++ Ready" << endl;
     return 0;
 }
-""",
-    "c": """#include <stdio.h>
-
-int main() {
-    printf("CodeForge C Ready\\n");
-    return 0;
-}
-""",
-    "javascript": """console.log("CodeForge JavaScript Ready");
-""",
-    "java": """public class Main {
-    public static void main(String[] args) {
-        System.out.println("CodeForge Java Ready");
-    }
-}
-""",
+"""
 }
 
 PROBLEM_PRESETS = [
@@ -213,10 +194,6 @@ if __name__ == "__main__":
     },
 ]
 
-
-# ---------------------------------------------------------------------------
-# Execution
-# ---------------------------------------------------------------------------
 
 def _peak_memory_mb() -> float:
     """Peak RSS of child processes in MB (0.0 where unsupported)."""
@@ -402,10 +379,6 @@ def run_code(
             "results": results,
         }
 
-
-# ---------------------------------------------------------------------------
-# Complexity analysis
-# ---------------------------------------------------------------------------
 
 class ComplexityVisitor(ast.NodeVisitor):
     """Collects loop depth, recursion, sorting and data-structure usage."""

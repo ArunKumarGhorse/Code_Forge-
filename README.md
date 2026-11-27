@@ -66,5 +66,7 @@ This will automatically:
   - Interactive Monaco Code Editor with error markers and line-highlighting.
   - Interactive unified diff viewer (`+` additions, `-` deletions).
   - Single-click **Apply Fix**, **Reject**, or **Ignore**, persisted directly to the database.
-  - Support for `.py` file drag-and-drop upload (up to 200 KB) and direct code pasting.
+  - Support for `.py` file drag-and-drop upload (up to 250 KB) and direct code pasting.
+  - Multi-key Gemini AI failover (`GEMINI_API_KEYS`) with rate-limit cooldown.
+  - Email/username registration & login with per-user scan isolation and 1-Click Demo access.
   - Dark and Light themes with seamless toggling.

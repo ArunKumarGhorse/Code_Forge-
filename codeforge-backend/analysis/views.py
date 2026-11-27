@@ -437,12 +437,11 @@ def generate_fix(request, pk):
         if not full_code.strip():
             return Response({"error": "No source code available for this issue."}, status=400)
 
-        # 1. Extract context (innermost function using AST, fallback ~40 lines)
+        # Extract context around the issue line (enclosing function or ~40-line window)
         snippet, start_line, end_line = get_issue_context(full_code, issue.line)
         if not snippet.strip():
             return Response({"error": "Insufficient context to safely generate a fix."}, status=422)
 
-        # 2. Call AI provider
         try:
             provider = GeminiProvider()
             ai_res = provider.generate_fix(
@@ -462,17 +461,10 @@ def generate_fix(request, pk):
         except AIError as e:
             return Response({"error": str(e)}, status=503)
 
-        # 3. Splice replacement into the full file
-        fixed_snippet = ai_res["fixed_code"]
-        new_full_code = splice_code(full_code, fixed_snippet, start_line, end_line)
-
-        # 4. Generate diff
+        new_full_code = splice_code(full_code, ai_res["fixed_code"], start_line, end_line)
         diff_text = make_diff(full_code, new_full_code)
-
-        # 5. Honest validation on full file
         val_status = validate(issue, new_full_code)
 
-        # 6. Save results to Issue
         issue.why = ai_res["why"]
         issue.how = ai_res["how"]
         issue.fix_diff = diff_text
@@ -480,7 +472,6 @@ def generate_fix(request, pk):
         issue.fixed_code = new_full_code
         issue.save()
 
-        # 7. Return updated issue as JSON
         return Response(IssueSerializer(issue).data, status=200)
 
     except Exception:

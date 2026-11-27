@@ -70,7 +70,6 @@ export default function App() {
     setPage('res')
   }
 
-  // ── 1. Full-screen Landing Page ──────────────────────────────────────────
   if (page === 'landing') {
     return (
       <LandingPage
@@ -86,7 +85,6 @@ export default function App() {
     )
   }
 
-  // ── 2. Full-screen Auth (Login / Sign Up) Page ───────────────────────────
   if (page === 'auth') {
     return (
       <Auth
@@ -97,7 +95,6 @@ export default function App() {
     )
   }
 
-  // ── 3. Workspace Pages ───────────────────────────────────────────────────
   const isFullHeightPage = page === 'new' || page === 'compiler'
 
   const pages = {
@@ -125,9 +122,7 @@ export default function App() {
 
   return (
     <div className="app" style={isFullHeightPage ? { height: '100vh', overflow: 'hidden' } : {}}>
-      {/* ── Sidebar ──────────────────────────────────────────────────────── */}
       <aside className="side">
-        {/* Brand */}
         <div
           className="brand"
           style={{ cursor: 'pointer' }}
@@ -138,7 +133,6 @@ export default function App() {
           <span>CodeForge</span>
         </div>
 
-        {/* Workspace Navigation */}
         <nav aria-label="Main">
           {NAV.map(([k, label, Icon]) => (
             <button

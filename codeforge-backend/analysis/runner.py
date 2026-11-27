@@ -12,7 +12,6 @@ BANDIT_CONFIDENCE = {"HIGH": 0.9, "MEDIUM": 0.7, "LOW": 0.5}
 
 
 def _run(cmd):
-    # Sirf static tools chalte hain. Uploaded code kabhi execute nahi hota.
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     if p.stderr.strip():
         print("TOOL STDERR:", p.stderr[:500])
@@ -22,7 +21,7 @@ def _run(cmd):
 def run_analysis(analysis_id):
     analysis = Analysis.objects.get(id=analysis_id)
     analysis.status = "RUNNING"
-    analysis.stage = 3  # "Static analysis"
+    analysis.stage = 3
     analysis.save()
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -35,7 +34,7 @@ def run_analysis(analysis_id):
                 Issue.objects.create(
                     analysis=analysis,
                     title=r["message"],
-                    severity="high" if r["code"] is None else "low",  # code None = syntax error
+                    severity="high" if r["code"] is None else "low",
                     confidence=0.99,
                     line=r["location"]["row"],
                     rule=r["code"] or "SYNTAX",
@@ -56,8 +55,7 @@ def run_analysis(analysis_id):
                     what=b["issue_text"],
                 )
 
-        # ML step: har function ko risk score
-        analysis.stage = 4  # "ML analysis"
+        analysis.stage = 4
         analysis.save()
         try:
             for name, start, prob in ml_findings(analysis.code):
@@ -74,7 +72,7 @@ def run_analysis(analysis_id):
                     how="Review the function manually and check related Bandit findings.",
                 )
         except Exception as e:
-            print("ML step skipped:", e)  # ML fail ho toh bhi analysis chalta rahe
+            print("ML step skipped:", e)
 
         analysis.status = "COMPLETED"
         analysis.stage = 7
