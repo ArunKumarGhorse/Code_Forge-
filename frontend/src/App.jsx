@@ -276,9 +276,10 @@ export default function App() {
       <main
         className={isFullHeightPage ? '' : 'main'}
         style={isFullHeightPage
-          ? { display: 'flex', flexDirection: 'column', minWidth: 0, height: '100vh', overflow: 'hidden' }
-          : {}}
+          ? { position: 'relative', display: 'flex', flexDirection: 'column', minWidth: 0, height: '100vh', overflow: 'hidden' }
+          : { position: 'relative' }}
       >
+        <div className="tech-grid-bg" />
         <AnimatePresence mode="wait">
           <motion.div
             key={page}
@@ -286,7 +287,9 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            style={isFullHeightPage ? { display: 'flex', flexDirection: 'column', height: '100%' } : {}}
+            style={isFullHeightPage
+              ? { position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', height: '100%' }
+              : { position: 'relative', zIndex: 1 }}
           >
             {pages[page]}
           </motion.div>

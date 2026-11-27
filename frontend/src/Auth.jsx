@@ -215,6 +215,7 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
 
   return (
     <div className="auth-container">
+      <div className="tech-grid-bg" />
       <motion.div
         className="auth-card"
         initial={{ opacity: 0, y: 16 }}
