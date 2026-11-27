@@ -1294,17 +1294,21 @@ tbody tr:hover {
 
 .auth-container {
   min-height: 100vh;
+  width: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 30px 20px;
+  padding: 32px 20px;
   background: var(--bg);
   position: relative;
+  overflow-x: hidden;
 }
 
 .auth-card {
-  max-width: 480px;
+  max-width: 460px;
   width: 100%;
+  margin: 0 auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
