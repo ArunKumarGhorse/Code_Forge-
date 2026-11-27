@@ -12,8 +12,6 @@ import {
   Check,
   AlertCircle,
   Hammer,
-  Github,
-  Globe,
   CheckCircle2,
   Circle,
   XCircle
@@ -573,34 +571,7 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
           </button>
         </form>
 
-        {/* Divider & Social Authentication (Only shown on Sign In, removed from Sign Up) */}
-        {mode === 'login' && (
-          <>
-            <div className="auth-divider">Or continue with</div>
 
-            {/* Social Authentication */}
-            <div className="social-auth-grid">
-              <button
-                type="button"
-                className="social-btn"
-                onClick={handleDemoLogin}
-                title="Sign in with GitHub account"
-              >
-                <Github size={16} />
-                <span>GitHub</span>
-              </button>
-              <button
-                type="button"
-                className="social-btn"
-                onClick={handleDemoLogin}
-                title="Sign in with Google Workspace"
-              >
-                <Globe size={16} />
-                <span>Google</span>
-              </button>
-            </div>
-          </>
-        )}
 
         {/* One-Click Demo Mode Banner */}
         <div className="demo-login-box">
