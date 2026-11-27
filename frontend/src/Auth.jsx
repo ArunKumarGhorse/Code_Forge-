@@ -142,9 +142,15 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
         body: JSON.stringify(payload)
       })
 
-      const data = await res.json()
+      const text = await res.text()
+      let data = {}
+      try {
+        data = text ? JSON.parse(text) : {}
+      } catch {
+        data = {}
+      }
       if (!res.ok) {
-        throw new Error(data.error || 'Authentication failed. Please verify credentials.')
+        throw new Error(data.error || `Authentication failed (HTTP ${res.status}). Please verify credentials.`)
       }
 
       // Save token and user info
@@ -297,7 +303,7 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
                 marginBottom: 16
               }}
             >
-              <AlertCircle size={16} flexShrink={0} />
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
               <span>{serverError}</span>
             </motion.div>
           )}
@@ -428,10 +434,10 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
               <span>Password</span>
               <span style={{
                 fontSize: 11,
-                color: password && password.length <= 8 ? 'var(--crit)' : password.length > 8 ? 'var(--ok)' : 'var(--text-dim)',
+                color: password && password.length < 6 ? 'var(--crit)' : password.length >= 6 ? 'var(--ok)' : 'var(--text-dim)',
                 fontWeight: 500
               }}>
-                Must be &gt; 8 chars {password ? `(${password.length})` : ''}
+                Min 6 chars {password ? `(${password.length})` : ''}
               </span>
             </div>
             <div className="password-input-wrap">
@@ -576,7 +582,7 @@ export default function Auth({ initialMode = 'login', onSuccess, onBackToLanding
         {/* One-Click Demo Mode Banner */}
         <div className="demo-login-box">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Sparkles size={20} color="var(--accent)" flexShrink={0} />
+            <Sparkles size={20} color="var(--accent)" style={{ flexShrink: 0 }} />
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
                 Fast Evaluation Access

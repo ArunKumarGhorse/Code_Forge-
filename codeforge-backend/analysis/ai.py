@@ -66,9 +66,11 @@ class _APIKeyPool:
         self._cooldowns: Dict[str, float] = {}  # key -> expiry timestamp
 
         if keys:
-            self._keys = [k.strip() for k in keys if k.strip()]
+            raw_keys = [k.strip() for k in keys if k.strip()]
         else:
-            self._keys = self._load_from_env()
+            raw_keys = self._load_from_env()
+        # Preserve order while deduplicating identical keys
+        self._keys = list(dict.fromkeys(raw_keys))
 
     @staticmethod
     def _load_from_env() -> List[str]:
@@ -150,12 +152,12 @@ class AIProvider(ABC):
 # ---------------------------------------------------------------------------
 
 class GeminiProvider(AIProvider):
-    # Gemini model IDs to try in priority order
+    # Gemini model IDs to try in priority order (fast models first)
     MODELS = [
-        "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
         "gemini-flash-latest",
-        "gemini-3.5-flash",
+        "gemini-2.5-flash",
+        "gemini-3-flash-preview",
         "gemini-pro-latest",
     ]
 
@@ -283,7 +285,7 @@ class GeminiProvider(AIProvider):
                 )
 
                 try:
-                    with urllib.request.urlopen(req, timeout=25) as resp:
+                    with urllib.request.urlopen(req, timeout=15) as resp:
                         resp_data = json.loads(resp.read().decode("utf-8"))
                         candidates = resp_data.get("candidates", [])
                         if not candidates:

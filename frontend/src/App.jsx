@@ -120,7 +120,7 @@ export default function App() {
     ),
     compiler: <Compiler key={user ? user.id : 'guest'} theme={theme} />,
     res: <Results theme={theme} analysisId={analysisId} />,
-    history: <History key={user ? user.id : 'guest'} onSelect={id => { setAnalysisId(id); setPage('res') }} />,
+    history: <History key={user ? user.id : 'guest'} onSelect={id => { setAnalysisId(id); setPage('res') }} onNew={() => setPage('new')} />,
   }
 
   return (

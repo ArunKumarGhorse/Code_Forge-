@@ -173,12 +173,21 @@ def analysis_issues(request, pk):
     })
 
 
+def _get_client_ip(request):
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if forwarded:
+        ip = forwarded.split(",")[0].strip()
+        if ip:
+            return ip
+    return request.META.get("REMOTE_ADDR") or "127.0.0.1"
+
+
 @api_view(["POST"])
 def auth_login(request):
     import re
     identifier = request.data.get("username", "").strip() or request.data.get("email", "").strip()
     password = request.data.get("password", "")
-    ip = request.META.get("REMOTE_ADDR", "127.0.0.1")
+    ip = _get_client_ip(request)
 
     # Demo guest login bypass for quick evaluation
     if identifier.lower() in ("demo@codeforge.ai", "demo", "alex.vance@codeforge.ai", "guest"):
@@ -281,7 +290,7 @@ def auth_register(request):
     username = request.data.get("username", "").strip()
     password = request.data.get("password", "")
     name = request.data.get("name", "").strip()
-    ip = request.META.get("REMOTE_ADDR", "127.0.0.1")
+    ip = _get_client_ip(request)
 
     if not email:
         return Response({"error": "Email ID is required."}, status=400)
@@ -304,49 +313,52 @@ def auth_register(request):
     if User.objects.filter(email__iexact=email).exists():
         return Response({"error": "An account with this email already exists."}, status=400)
 
-    first_name = name.split()[0] if name else username
-    last_name = " ".join(name.split()[1:]) if len(name.split()) > 1 else ""
-    user = User.objects.create_user(
-        username=username,
-        email=email,
-        password=password,
-        first_name=first_name,
-        last_name=last_name
-    )
+    try:
+        first_name = name.split()[0] if name else username
+        last_name = " ".join(name.split()[1:]) if len(name.split()) > 1 else ""
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            first_name=first_name,
+            last_name=last_name
+        )
 
-    now = timezone.now()
-    user.last_login = now
-    user.save(update_fields=["last_login"])
+        now = timezone.now()
+        user.last_login = now
+        user.save(update_fields=["last_login"])
 
-    # Create UserProfile table record
-    profile = UserProfile.objects.create(
-        user=user,
-        name=name or username,
-        role="Software Engineer",
-        tier="Pro Developer",
-        last_login_at=now
-    )
+        # Create UserProfile table record
+        profile = UserProfile.objects.create(
+            user=user,
+            name=name or username,
+            role="Software Engineer",
+            tier="Pro Developer",
+            last_login_at=now
+        )
 
-    # Track in LoginRecord table
-    LoginRecord.objects.create(
-        user=user,
-        identifier=email,
-        action="REGISTER",
-        status="SUCCESS",
-        ip_address=ip
-    )
+        # Track in LoginRecord table
+        LoginRecord.objects.create(
+            user=user,
+            identifier=email,
+            action="REGISTER",
+            status="SUCCESS",
+            ip_address=ip
+        )
 
-    return Response({
-        "token": f"cf-token-{user.id}-{user.username}",
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "name": profile.name or user.get_full_name() or user.username,
-            "role": profile.role,
-            "tier": profile.tier,
-        }
-    }, status=201)
+        return Response({
+            "token": f"cf-token-{user.id}-{user.username}",
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "name": profile.name or user.get_full_name() or user.username,
+                "role": profile.role,
+                "tier": profile.tier,
+            }
+        }, status=201)
+    except Exception as exc:
+        return Response({"error": f"Could not create account: {str(exc)}"}, status=500)
 
 
 @api_view(["GET"])
